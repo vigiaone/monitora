@@ -1,0 +1,12 @@
+# segredos e estado de runtime — NUNCA versionar
+watch.env
+state/
+*.log
+.lock
+
+# inventários locais / temporários
+*.list
+!hosts.list.example
+one.list
+out.txt
+trace.txt

@@ -1,0 +1,12 @@
+# inventário do bolha-watch — copiar p/ hosts.list  (o real é gitignored).
+# 1 alvo por linha:  <alias-ssh>  [label]
+#   - '#' comenta; linhas em branco ignoradas
+#   - 'local' = o próprio host onde o watch roda (sem ssh)
+#   - <alias-ssh> tem que resolver no ~/.ssh/config de quem roda (box ou seu Mac)
+#
+# exemplos:
+local                    status
+# tango                  proxmox-tango
+# sierra                 proxmox-sierra
+# bunkerweb-tango-claude bw-tango
+# forgejo-lxc            bolha.dev
