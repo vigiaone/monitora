@@ -94,12 +94,22 @@ ack_clear() { rm -f "${ACK_DIR}/$1"; }
 # `while read ... done < <(hosts.list)` e o inventário morre no 1º host.
 run_on() {
   local host="$1"; shift
-  if [ "$host" = "local" ]; then
-    bash -c "$*" </dev/null
-  else
-    ssh -n -o BatchMode=yes -o ConnectTimeout="$SSH_TIMEOUT" \
-        -o StrictHostKeyChecking=accept-new "$host" "$*"
-  fi
+  case "$host" in
+    local)
+      bash -c "$*" </dev/null ;;
+    lxc:*)
+      # lxc:<proxmox-host>:<vmid> → roda o comando DENTRO do container via
+      # `pct exec` no nó (sem chave/sshd no container). base64 evita aspas.
+      local t="${host#lxc:}" ph id b64
+      ph="${t%%:*}"; id="${t##*:}"
+      b64=$(printf '%s' "$*" | base64 | tr -d '\n')
+      ssh -n -o BatchMode=yes -o ConnectTimeout="$SSH_TIMEOUT" \
+          -o StrictHostKeyChecking=accept-new "$ph" \
+          "pct exec $id -- sh -c 'echo $b64 | base64 -d | sh'" ;;
+    *)
+      ssh -n -o BatchMode=yes -o ConnectTimeout="$SSH_TIMEOUT" \
+          -o StrictHostKeyChecking=accept-new "$host" "$*" ;;
+  esac
 }
 
 # report <check> <subject> <BAD|OK> <msg> <detail> [min_duration]
