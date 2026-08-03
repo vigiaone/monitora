@@ -1,6 +1,7 @@
 # segredos e estado de runtime — NUNCA versionar
 watch.env
 state/
+acks/
 *.log
 .lock
 

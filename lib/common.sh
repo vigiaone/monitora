@@ -1,19 +1,25 @@
 # shellcheck shell=bash
-# lib/common.sh — helpers do bolha-watch: config, run_on, máquina de estado, canais.
-# Sem shebang: é sourced pelo watch.sh.
+# lib/common.sh — helpers do bolha-watch: config, run_on, máquina de estado,
+# profiles, ack/silêncio, canais, tabela. Sourced pelo watch.sh (sem shebang).
 
 # ---- diretórios (BASE setado pelo watch.sh) ----
 STATE_DIR="${BASE}/state"
+ACK_DIR="${BASE}/acks"
+PROFILE_DIR="${BASE}/profiles.d"
 LOG_FILE="${BASE}/watch.log"
 
-# ---- defaults de threshold (sobrescrevíveis no watch.env) ----
-: "${DISK_PCT:=85}"          # disco: alerta acima de N% de uso
-: "${DISK_INODE_PCT:=85}"    # inode: alerta acima de N% de uso
-: "${MEM_PCT:=90}"           # memória: alerta acima de N% de uso
-: "${MEM_MIN_DURATION:=900}" # ...sustentada por N segundos (15min)
-: "${LOAD_FACTOR:=1.0}"      # load15 > nproc*fator
-: "${RENOTIFY:=21600}"       # re-lembrar de um alerta ainda ativo a cada N seg (6h)
+# ---- tunables (defaults; watch.env pode sobrescrever ANTES deste source) ----
+: "${DISK_PCT:=85}"           # disco: alerta acima de N% de uso
+: "${DISK_INODE_PCT:=85}"     # inode: alerta acima de N% de uso
+: "${MEM_PCT:=90}"            # memória: alerta acima de N% de uso
+: "${MEM_MIN_DURATION:=900}"  # ...sustentada por N segundos (15min)
+: "${LOAD_FACTOR:=1.0}"       # load15 > nproc*fator
+: "${REACH_MIN_DURATION:=0}"  # reach: alerta após N seg inacessível (0 = já)
+: "${RENOTIFY:=21600}"        # re-lembrar alerta ainda ativo a cada N seg (6h)
 : "${SSH_TIMEOUT:=10}"
+
+# lista de tunables afetados por profile (snapshot/reset)
+TUNABLES="DISK_PCT DISK_INODE_PCT MEM_PCT MEM_MIN_DURATION LOAD_FACTOR REACH_MIN_DURATION RENOTIFY"
 
 # ---- flags de runtime (setadas pelo watch.sh) ----
 : "${DRY_RUN:=0}"
@@ -23,12 +29,14 @@ LOG_FILE="${BASE}/watch.log"
 # ---- estado por-host corrente (setado pelo loop do orquestrador) ----
 CUR_HOST=""
 CUR_LABEL=""
+CUR_PROFILE=""
+SKIP_HOST=0             # reach seta 1 → checks de recurso pulam o host
 
 # ---- coletores de eventos do run ----
 EV_NEW=()        # alertas novos (OK->ALERTA)
 EV_RENOTIFY=()   # ainda em alerta, re-lembrete
 EV_RECOVERY=()   # voltou ao normal (ALERTA->OK)
-ROWS=()          # modo --no-notify: linhas da tabela  (host|check|subject|OK/BAD|info)
+ROWS=()          # modo --no-notify: linhas (label|check|subject|OK/BAD|acktag|info)
 
 # ---- registro de checks (plugins chamam register_check) ----
 CHECKS=()
@@ -39,6 +47,40 @@ log() {
   echo "$msg" >>"$LOG_FILE"
   [ "$CLAUDE_FMT" = "1" ] || echo "$msg" >&2
 }
+
+now() { date +%s; }
+_sanitize() { echo "$1" | tr -c 'A-Za-z0-9._-' '_'; }
+mk_key() { echo "$(_sanitize "$1")__$(_sanitize "$2")__$(_sanitize "$3")"; }
+
+# data legível cross-platform (macOS: date -r; Linux: date -d @)
+fmt_date() { date -r "$1" '+%m-%d %H:%M' 2>/dev/null || date -d "@$1" '+%m-%d %H:%M' 2>/dev/null || echo "$1"; }
+
+# ---- profiles ----
+snapshot_base() { local v; for v in $TUNABLES; do printf -v "BASE_$v" '%s' "${!v}"; done; }
+apply_profile() {                       # $1 = nome do profile ('' = default)
+  local name="$1" v b
+  for v in $TUNABLES; do b="BASE_$v"; printf -v "$v" '%s' "${!b}"; done
+  [ -n "$name" ] && [ "$name" != "default" ] && [ -f "${PROFILE_DIR}/${name}.conf" ] && \
+    . "${PROFILE_DIR}/${name}.conf"
+  return 0
+}
+
+# ---- ack / silêncio ----
+# arquivo ACK_DIR/<key> com "renotify|until|note"  (renotify: seg ou 'mute')
+_ACK_RN=""; _ACK_UNTIL=0
+ack_active() {                          # $1 = key ; retorna 0 se ack vigente
+  _ACK_RN=""; _ACK_UNTIL=0
+  local f="${ACK_DIR}/$1" rn until note
+  [ -f "$f" ] || return 1
+  IFS='|' read -r rn until note <"$f"
+  : "${until:=0}"
+  if [ "$until" -gt 0 ] && [ "$(now)" -gt "$until" ]; then
+    [ "$REPORT_MODE" = "1" ] || rm -f "$f"   # não apaga expirado em modo read-only
+    return 1
+  fi
+  _ACK_RN="$rn"; _ACK_UNTIL="$until"; return 0
+}
+ack_clear() { rm -f "${ACK_DIR}/$1"; }
 
 # run_on <host> <cmd...> : executa local (host=local) ou via ssh BatchMode.
 # -n / </dev/null é OBRIGATÓRIO: sem isso o ssh sorve o stdin do laço
@@ -53,51 +95,59 @@ run_on() {
   fi
 }
 
-now() { date +%s; }
-
-_sanitize() { echo "$1" | tr -c 'A-Za-z0-9._-' '_'; }
-
 # report <check> <subject> <BAD|OK> <msg> <detail> [min_duration]
-# Máquina de estado central: dedup + histerese. Usa CUR_HOST/CUR_LABEL.
-# Estado em arquivo: "estado|since|last_notify"  (estado ∈ OK|PENDING|ALERTING)
+# Máquina de estado central: dedup + histerese + ack. Chaveada por CUR_LABEL.
+# Estado: "estado|since|last_notify"  (estado ∈ OK|PENDING|ALERTING)
 report() {
   local check="$1" subject="$2" raw="$3" msg="$4" detail="$5" mindur="${6:-0}"
+  local key; key="$(mk_key "$CUR_LABEL" "$check" "$subject")"
 
-  # modo --no-notify: só coleta pra tabela; NÃO mexe no estado nem notifica.
+  # modo --no-notify: só coleta pra tabela (+ tag de ack); read-only.
   if [ "$REPORT_MODE" = "1" ]; then
-    local info="$msg"; [ -n "$detail" ] && info="${info} — ${detail}"
-    ROWS+=("${CUR_LABEL}|${check}|${subject}|${raw}|${info}")
+    local info="$msg" acktag=""
+    [ -n "$detail" ] && info="${info} — ${detail}"
+    if ack_active "$key"; then
+      acktag="ACK:${_ACK_RN}"
+      [ "$_ACK_UNTIL" -gt 0 ] && acktag="${acktag}→$(fmt_date "$_ACK_UNTIL")"
+    fi
+    ROWS+=("${CUR_LABEL}|${check}|${subject}|${raw}|${acktag}|${info}")
     return 0
   fi
 
-  local key; key="$(_sanitize "$CUR_HOST")__$(_sanitize "$check")__$(_sanitize "$subject")"
-  local sf="${STATE_DIR}/${key}"
-  local t; t="$(now)"
-
+  local sf="${STATE_DIR}/${key}" t; t="$(now)"
   local pstate psince plast
-  if [ -f "$sf" ]; then
-    IFS='|' read -r pstate psince plast <"$sf"
-  fi
+  [ -f "$sf" ] && IFS='|' read -r pstate psince plast <"$sf"
   : "${pstate:=OK}"; : "${psince:=0}"; : "${plast:=0}"
 
   local line="${CUR_LABEL} [${check}/${subject}] ${msg}"
   [ -n "$detail" ] && line="${line} — ${detail}"
 
   if [ "$raw" = "BAD" ]; then
+    local acked=0 eff_rn="$RENOTIFY"
+    if ack_active "$key"; then
+      acked=1
+      case "$_ACK_RN" in mute) eff_rn=2000000000;; *) eff_rn="$_ACK_RN";; esac
+    fi
     local nstate="$pstate" nsince="$psince" nlast="$plast"
-    if [ "$pstate" = "OK" ]; then nsince="$t"; nstate="PENDING"; nlast=0; fi
+    [ "$pstate" = "OK" ] && { nsince="$t"; nstate="PENDING"; nlast=0; }
 
     if [ "$nstate" != "ALERTING" ] && [ $(( t - nsince )) -ge "$mindur" ]; then
-      nstate="ALERTING"; nlast="$t"; EV_NEW+=("$line")
-    elif [ "$nstate" = "ALERTING" ] && [ $(( t - nlast )) -ge "$RENOTIFY" ]; then
-      nlast="$t"; EV_RENOTIFY+=("$line")
+      nstate="ALERTING"; nlast="$t"
+      [ "$acked" = "0" ] && EV_NEW+=("$line")          # ack suprime o alerta imediato
+    elif [ "$nstate" = "ALERTING" ] && [ $(( t - nlast )) -ge "$eff_rn" ]; then
+      nlast="$t"; EV_RENOTIFY+=("$line")               # eff_rn gigante p/ mute => nunca
     fi
     echo "${nstate}|${nsince}|${nlast}" >"$sf"
-    [ "$CLAUDE_FMT" = "1" ] && echo "STATE|${CUR_LABEL}|${check}|${subject}|${nstate}|${msg}"
+    [ "$CLAUDE_FMT" = "1" ] && echo "STATE|${CUR_LABEL}|${check}|${subject}|${nstate}$([ "$acked" = 1 ] && echo '|ACK')"
   else
-    if [ "$pstate" = "ALERTING" ]; then EV_RECOVERY+=("${CUR_LABEL} [${check}/${subject}] ${msg}"); fi
+    if [ "$pstate" = "ALERTING" ]; then
+      local muted=0
+      ack_active "$key" && [ "$_ACK_RN" = "mute" ] && muted=1
+      [ "$muted" = "0" ] && EV_RECOVERY+=("${CUR_LABEL} [${check}/${subject}] ${msg}")
+      ack_clear "$key"                                 # recuperou → ack sai (próxima quebra é notícia)
+    fi
     echo "OK|0|0" >"$sf"
-    [ "$CLAUDE_FMT" = "1" ] && echo "STATE|${CUR_LABEL}|${check}|${subject}|OK|${msg}"
+    [ "$CLAUDE_FMT" = "1" ] && echo "STATE|${CUR_LABEL}|${check}|${subject}|OK"
   fi
 }
 
@@ -113,9 +163,7 @@ send_mattermost() {
 send_mastodon() {
   local text="$1"
   [ -z "${MASTODON_TOKEN:-}" ] && return 0
-  # DM pro dono: menção + visibility=direct. Limite ~500 chars.
-  local body="@${MASTODON_TARGET} ${text}"
-  body="${body:0:490}"
+  local body="@${MASTODON_TARGET} ${text}"; body="${body:0:490}"
   curl -sk -o /dev/null -w '' -X POST \
     -H "Authorization: Bearer ${MASTODON_TOKEN}" \
     --data-urlencode "status=${body}" \
@@ -126,21 +174,15 @@ send_mastodon() {
 # monta o digest e dispara nos dois canais (1 msg por run, não 1 por evento).
 flush_alerts() {
   local n_new="${#EV_NEW[@]}" n_re="${#EV_RENOTIFY[@]}" n_rec="${#EV_RECOVERY[@]}"
-  if [ $(( n_new + n_re + n_rec )) -eq 0 ]; then
-    log "sem eventos."
-    return 0
-  fi
+  if [ $(( n_new + n_re + n_rec )) -eq 0 ]; then log "sem eventos."; return 0; fi
 
-  local text="🚨 bolha-watch — $(date '+%F %T')"
-  local e
+  local text="🚨 bolha-watch — $(date '+%F %T')" e
   for e in "${EV_NEW[@]}";      do text+=$'\n'"🔴 $e"; done
   for e in "${EV_RENOTIFY[@]}"; do text+=$'\n'"🔁 (ainda) $e"; done
   for e in "${EV_RECOVERY[@]}"; do text+=$'\n'"✅ (ok) $e"; done
 
   if [ "$DRY_RUN" = "1" ]; then
-    log "DRY-RUN, não enviando. Digest:"
-    printf '%s\n' "$text" >&2
-    return 0
+    log "DRY-RUN, não enviando. Digest:"; printf '%s\n' "$text" >&2; return 0
   fi
   send_mattermost "$text"
   send_mastodon "$text"
@@ -148,37 +190,41 @@ flush_alerts() {
 }
 
 # render_report — modo --no-notify: tabela alinhada, ALERTAs no topo, cor em TTY.
+# ack em amarelo (alerta conhecido/silenciado).
 render_report() {
   local n="${#ROWS[@]}"
   if [ "$n" -eq 0 ]; then echo "(sem dados — inventário vazio ou hosts inacessíveis)"; return 0; fi
 
-  local grn="" red="" bold="" dim="" rst=""
+  local grn="" red="" ylw="" bold="" dim="" rst=""
   if [ -t 1 ]; then
-    grn=$'\e[32m'; red=$'\e[31m'; bold=$'\e[1m'; dim=$'\e[2m'; rst=$'\e[0m'
+    grn=$'\e[32m'; red=$'\e[31m'; ylw=$'\e[33m'; bold=$'\e[1m'; dim=$'\e[2m'; rst=$'\e[0m'
   fi
 
-  local wh=4 wc=5 ws=7 r host check subj st info
+  local wh=4 wc=5 ws=7 wa=3 r host check subj st ack info
   for r in "${ROWS[@]}"; do
-    IFS='|' read -r host check subj st info <<<"$r"
+    IFS='|' read -r host check subj st ack info <<<"$r"
     [ "${#host}"  -gt "$wh" ] && wh="${#host}"
     [ "${#check}" -gt "$wc" ] && wc="${#check}"
     [ "${#subj}"  -gt "$ws" ] && ws="${#subj}"
+    [ "${#ack}"   -gt "$wa" ] && wa="${#ack}"
   done
 
-  printf "${bold}%-${wh}s  %-${wc}s  %-${ws}s  %-6s  %s${rst}\n" HOST CHECK SUBJECT STATUS INFO
-  printf "${dim}%s${rst}\n" "$(printf '%*s' $((wh+wc+ws+6+20)) '' | tr ' ' '-')"
+  printf "${bold}%-${wh}s  %-${wc}s  %-${ws}s  %-6s  %-${wa}s  %s${rst}\n" HOST CHECK SUBJECT STATUS ACK INFO
+  printf "${dim}%s${rst}\n" "$(printf '%*s' $((wh+wc+ws+wa+8+16)) '' | tr ' ' '-')"
 
-  local nok=0 nbad=0 pass color label
+  local nok=0 nbad=0 nack=0 pass color label
   for pass in BAD OK; do          # ALERTAs primeiro
     for r in "${ROWS[@]}"; do
-      IFS='|' read -r host check subj st info <<<"$r"
+      IFS='|' read -r host check subj st ack info <<<"$r"
       [ "$st" = "$pass" ] || continue
-      if [ "$st" = "BAD" ]; then label="ALERTA"; color="$red"; nbad=$((nbad+1))
+      if [ "$st" = "BAD" ]; then
+        label="ALERTA"; nbad=$((nbad+1))
+        if [ -n "$ack" ]; then color="$ylw"; nack=$((nack+1)); else color="$red"; fi
       else label="OK"; color="$grn"; nok=$((nok+1)); fi
-      printf "%-${wh}s  ${dim}%-${wc}s${rst}  %-${ws}s  ${color}%-6s${rst}  %s\n" \
-        "$host" "$check" "$subj" "$label" "$info"
+      printf "%-${wh}s  ${dim}%-${wc}s${rst}  %-${ws}s  ${color}%-6s${rst}  ${ylw}%-${wa}s${rst}  %s\n" \
+        "$host" "$check" "$subj" "$label" "$ack" "$info"
     done
   done
-  printf "\n%d linhas — ${grn}%d OK${rst}, ${red}%d ALERTA${rst}  ${dim}(%s)${rst}\n" \
-    "$n" "$nok" "$nbad" "$(date '+%F %T')"
+  printf "\n%d linhas — ${grn}%d OK${rst}, ${red}%d ALERTA${rst} ${ylw}(%d em ACK)${rst}  ${dim}(%s)${rst}\n" \
+    "$n" "$nok" "$nbad" "$nack" "$(date '+%F %T')"
 }

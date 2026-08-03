@@ -13,10 +13,14 @@ Você vê, você resolve.
 
 | Check | Alerta quando | Detalhe |
 |-------|---------------|---------|
+| `reach` | host não responde ao SSH | roda 1º; se cai, seta `SKIP_HOST` e os demais pulam o host |
 | `disk`  | uso ≥ `DISK_PCT` (85%) em qualquer mount real | por mount; ignora tmpfs/overlay/etc |
 | `inode` | uso de inode ≥ `DISK_INODE_PCT` (85%) | disco "cheio" às vezes é inode |
 | `mem`   | uso ≥ `MEM_PCT` (90%) **sustentado** por `MEM_MIN_DURATION` (15min) | histerese via estado |
 | `load`  | `load15` > `nproc` × `LOAD_FACTOR` | usa a média de **15min** do `/proc/loadavg` (o "sustentado" sai de graça) |
+
+Thresholds valem por-host via **profiles** (col3 do inventário → `profiles.d/<nome>.conf`), e alertas
+individuais podem ser silenciados por **ack** (ver abaixo).
 
 ## Anti-ruído (o que o torna usável)
 
@@ -34,6 +38,11 @@ bash watch.sh                 # modo cron: roda a máquina de estado e NOTIFICA 
 bash watch.sh --dry-run       # roda tudo mas não envia; imprime o digest que enviaria
 bash watch.sh --no-notify     # DASHBOARD: varre e imprime tabela na tela; NÃO notifica nem toca no estado
 bash watch.sh --claude-fmt    # saída compacta (STATE|...|  e SUMMARY|...) pra parsing
+
+# silenciar / reconhecer alertas (só cala os canais; o alerta continua no relatório):
+bash watch.sh ack   <label> <check> <subject> [mute|daily|weekly|<seg>] [<Nd|Nh|Nm>]
+bash watch.sh unack <label> <check> <subject>
+bash watch.sh acks            # lista os acks ativos
 ```
 
 O `--no-notify` é read-only quanto ao estado: dá pra rodar do seu Mac (que já alcança a frota
@@ -49,14 +58,48 @@ status     disk   /          OK      79% usado
 20 linhas — 20 OK, 0 ALERTA  (2026-08-02 19:19:19)
 ```
 
+## ACK / silêncio
+
+Quando você **já sabe** de um alerta (ex: disco no talo esperando servidor novo), silencie sem
+apagar nada do radar. **ACK só cala os canais** — o alerta continua no `--no-notify`, em amarelo,
+com a tag `ACK:...`. Um ack é um override de renotify por alerta, com expiração opcional:
+
+```sh
+watch.sh ack proxmox-tango disk /var/lib/vz mute        # silêncio total
+watch.sh ack proxmox-tango disk /var/lib/vz daily       # lembra 1x/dia em vez de a cada 6h
+watch.sh ack proxmox-tango disk /var/lib/vz daily 30d   # ...e o ack expira em 30 dias
+watch.sh unack proxmox-tango disk /var/lib/vz
+watch.sh acks
+```
+
+Modos: `mute` (nunca notifica) · `daily`/`weekly`/`hourly` · `<segundos>`. O ack **some sozinho**
+quando o alerta recupera (próxima quebra volta a ser notícia) ou quando expira.
+
+## Profiles (thresholds por-host)
+
+A **col3** do inventário nomeia um profile (arquivo em `profiles.d/<nome>.conf` que sobrescreve as
+tunables). Precedência: defaults (`lib/common.sh`) < `watch.env` (global) < profile (por-host).
+
+```sh
+# hosts.list
+tango       proxmox-tango                 # sem col3 = default
+ns1-claude  ns1            small-box       # 2 vCPU, load pulsante → LOAD_FACTOR=2.0
+```
+```sh
+# profiles.d/small-box.conf
+LOAD_FACTOR=2.0
+```
+
 ## Arquitetura
 
 ```
-watch.sh            orquestrador: inventário → por host, roda cada check → dedup/estado → envio
-lib/common.sh       run_on (ssh|local), máquina de estado report(), canais, render da tabela
-watch.env           segredos + overrides (chmod 600, NÃO versionado)  ← copie de watch.env.example
-hosts.list          inventário (NÃO versionado)                       ← copie de hosts.list.example
-checks.d/*.sh       plugins drop-in
+watch.sh            orquestrador: inventário → por host (profile) → cada check → dedup/estado → envio
+lib/common.sh       run_on (ssh|local), máquina de estado report()+ack, profiles, canais, tabela
+watch.env           segredos + overrides globais (chmod 600, NÃO versionado)  ← de watch.env.example
+hosts.list          inventário: alias label [profile] (NÃO versionado)        ← de hosts.list.example
+checks.d/*.sh       plugins drop-in (00-reach roda 1º)
+profiles.d/*.conf   thresholds por-host (versionado)
+acks/               1 arquivo por alerta silenciado (NÃO versionado)
 state/              1 arquivo por host+check+sujeito (estado do dedup)
 ```
 

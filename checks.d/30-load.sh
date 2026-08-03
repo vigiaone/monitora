@@ -3,6 +3,7 @@
 # load15 já É uma média de 15min: "sustentado" sai de graça, sem histerese.
 
 check_run_load() {
+  [ "${SKIP_HOST:-0}" = "1" ] && return   # host inacessível (reach BAD)
   local load15 ncpu
   read -r load15 ncpu < <(run_on "$CUR_HOST" \
     "awk '{print \$3}' /proc/loadavg; nproc" | paste -sd' ' -) \

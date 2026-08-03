@@ -7,6 +7,7 @@ _gib() { awk -v k="$1" 'BEGIN{printf "%.1f", k/1024/1024}'; }
 _disk_blocklist='tmpfs|devtmpfs|overlay|squashfs|efivarfs|proc|sysfs|cgroup|cgroup2|mqueue|nsfs|tracefs|debugfs|autofs|binfmt_misc|configfs|ramfs|fuse.gvfsd-fuse|fuseblk'
 
 check_run_disk() {
+  [ "${SKIP_HOST:-0}" = "1" ] && return   # host inacessível (reach BAD)
   local out bytes inodes
   out=$(run_on "$CUR_HOST" 'LC_ALL=C df -P -T -k 2>/dev/null; echo "==INODES=="; LC_ALL=C df -P -T -i 2>/dev/null') \
     || { log "warn: df falhou em ${CUR_LABEL}"; return; }

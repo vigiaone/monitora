@@ -3,6 +3,7 @@
 # Só alerta se sustentado por MEM_MIN_DURATION (histerese central via report).
 
 check_run_mem() {
+  [ "${SKIP_HOST:-0}" = "1" ] && return   # host inacessível (reach BAD)
   local mt ma
   read -r mt ma < <(run_on "$CUR_HOST" \
     "awk '/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} END{print t, a}' /proc/meminfo") \
