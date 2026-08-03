@@ -35,7 +35,8 @@ mkdir -p "$STATE_DIR"
 
 # trava: cron de 20min não pode empilhar com um run lento de ssh-fanout.
 # modo --no-notify é read-only → não trava (dashboard manual nunca é bloqueado).
-if [ "$REPORT_MODE" != "1" ]; then
+# flock só existe no Linux; no macOS (runs manuais do Mac) seguimos sem trava.
+if [ "$REPORT_MODE" != "1" ] && command -v flock >/dev/null 2>&1; then
   exec 9>"${BASE}/.lock"
   if ! flock -n 9; then
     log "outro run em andamento, saindo."
