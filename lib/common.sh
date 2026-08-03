@@ -219,17 +219,19 @@ render_report() {
   printf "${bold}%-${wh}s  %-${wc}s  %-${ws}s  %-6s  %-${wa}s  %s${rst}\n" HOST CHECK SUBJECT STATUS ACK INFO
   printf "${dim}%s${rst}\n" "$(printf '%*s' $((wh+wc+ws+wa+8+16)) '' | tr ' ' '-')"
 
-  local nok=0 nbad=0 nack=0 pass color label
+  local nok=0 nbad=0 nack=0 pass color label prev=""
   for pass in BAD OK; do          # ALERTAs primeiro
     for r in "${ROWS[@]}"; do
       IFS='|' read -r host check subj st ack info <<<"$r"
       [ "$st" = "$pass" ] || continue
+      [ -n "$prev" ] && [ "$host" != "$prev" ] && echo   # linha em branco entre hosts
       if [ "$st" = "BAD" ]; then
         label="ALERTA"; nbad=$((nbad+1))
         if [ -n "$ack" ]; then color="$ylw"; nack=$((nack+1)); else color="$red"; fi
       else label="OK"; color="$grn"; nok=$((nok+1)); fi
       printf "%-${wh}s  ${dim}%-${wc}s${rst}  %-${ws}s  ${color}%-6s${rst}  ${ylw}%-${wa}s${rst}  %s\n" \
         "$host" "$check" "$subj" "$label" "$ack" "$info"
+      prev="$host"
     done
   done
   printf "\n%d linhas — ${grn}%d OK${rst}, ${red}%d ALERTA${rst} ${ylw}(%d em ACK)${rst}  ${dim}(%s)${rst}\n" \
