@@ -98,6 +98,12 @@ if [ "$REPORT_MODE" != "1" ] && command -v flock >/dev/null 2>&1; then
   flock -n 9 || { log "outro run em andamento, saindo."; exit 0; }
 fi
 
+# janela de silêncio (backup): pula o run de notificação. Dashboard/dry-run seguem.
+if [ "$REPORT_MODE" != "1" ] && [ "$DRY_RUN" != "1" ] && in_quiet_window; then
+  log "janela de silêncio ${QUIET_START}-${QUIET_END} — pulando (sem checks nem alertas)."
+  exit 0
+fi
+
 # carrega plugins (cada um chama register_check)
 shopt -s nullglob
 for p in "${BASE}"/checks.d/*.sh; do

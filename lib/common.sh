@@ -18,6 +18,10 @@ LOG_FILE="${BASE}/watch.log"
 : "${RENOTIFY:=21600}"        # re-lembrar alerta ainda ativo a cada N seg (6h)
 : "${SSH_TIMEOUT:=10}"
 
+# janela de silêncio (ex: backup): o cron NÃO roda nesse horário. HH:MM, vazio=off.
+: "${QUIET_START:=}"          # ex: 03:00
+: "${QUIET_END:=}"            # ex: 06:00
+
 # lista de tunables afetados por profile (snapshot/reset)
 TUNABLES="DISK_PCT DISK_INODE_PCT MEM_PCT MEM_MIN_DURATION LOAD_FACTOR REACH_MIN_DURATION RENOTIFY"
 
@@ -57,6 +61,16 @@ progress_end() { [ "$REPORT_MODE" = "1" ] && [ -t 2 ] && printf '\r\033[K' >&2; 
 
 now() { date +%s; }
 _sanitize() { echo "$1" | tr -c 'A-Za-z0-9._-' '_'; }
+
+# janela de silêncio: hora atual dentro de [QUIET_START, QUIET_END)? (trata virada de meia-noite)
+_hhmm_min() { local h="${1%%:*}" m="${1##*:}"; echo $(( 10#$h * 60 + 10#$m )); }
+in_quiet_window() {
+  [ -n "$QUIET_START" ] && [ -n "$QUIET_END" ] || return 1
+  local now s e; now=$(( 10#$(date +%H) * 60 + 10#$(date +%M) ))
+  s="$(_hhmm_min "$QUIET_START")"; e="$(_hhmm_min "$QUIET_END")"
+  if [ "$s" -le "$e" ]; then [ "$now" -ge "$s" ] && [ "$now" -lt "$e" ]
+  else [ "$now" -ge "$s" ] || [ "$now" -lt "$e" ]; fi
+}
 mk_key() { echo "$(_sanitize "$1")__$(_sanitize "$2")__$(_sanitize "$3")"; }
 
 # data legível cross-platform (macOS: date -r; Linux: date -d @)
