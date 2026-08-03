@@ -48,6 +48,13 @@ log() {
   [ "$CLAUDE_FMT" = "1" ] || echo "$msg" >&2
 }
 
+# barrinha de progresso do --no-notify (stderr, só em TTY — não suja a tabela)
+progress_tick() {   # $1=i $2=total $3=label
+  [ "$REPORT_MODE" = "1" ] && [ -t 2 ] && printf '\r\033[K  varrendo [%s/%s] %s …' "$1" "$2" "$3" >&2
+  return 0
+}
+progress_end() { [ "$REPORT_MODE" = "1" ] && [ -t 2 ] && printf '\r\033[K' >&2; return 0; }
+
 now() { date +%s; }
 _sanitize() { echo "$1" | tr -c 'A-Za-z0-9._-' '_'; }
 mk_key() { echo "$(_sanitize "$1")__$(_sanitize "$2")__$(_sanitize "$3")"; }

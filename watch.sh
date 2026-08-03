@@ -109,6 +109,9 @@ shopt -u nullglob
 
 snapshot_base   # guarda os thresholds-base (defaults+watch.env) p/ os profiles resetarem
 
+INV="${WATCH_HOSTS:-${BASE}/hosts.list}"
+n_total=$(grep -cvE '^[[:space:]]*(#|$)' "$INV")
+
 # inventário: "alias [label] [profile]"; '#' comenta; 'local' = este host
 n_hosts=0
 while read -r alias label profile _rest; do
@@ -121,8 +124,10 @@ while read -r alias label profile _rest; do
   apply_profile "$CUR_PROFILE"
   SKIP_HOST=0
   n_hosts=$((n_hosts+1))
+  progress_tick "$n_hosts" "$n_total" "$CUR_LABEL"
   for fn in "${CHECKS[@]}"; do "$fn"; done
-done < <(grep -v '^[[:space:]]*$' "${WATCH_HOSTS:-${BASE}/hosts.list}")
+done < <(grep -v '^[[:space:]]*$' "$INV")
+progress_end
 
 if [ "$REPORT_MODE" = "1" ]; then
   render_report
