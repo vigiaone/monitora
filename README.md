@@ -90,6 +90,17 @@ ns1-claude  ns1            small-box       # 2 vCPU, load pulsante → LOAD_FACT
 LOAD_FACTOR=2.0
 ```
 
+## Tipos de alvo (coluna 1 do inventário)
+
+- `local` — o próprio host do runner, sem ssh
+- `<alias-ssh>` — resolve no `~/.ssh/config` do runner; pode ser conexão direta (endpoint
+  público) **ou via `ProxyJump`** pra um IP interno (o runner central alcança guests internos
+  saltando pelo Proxmox público deles). Colisão de IP interno (ex: 2 nginx no mesmo `.124`)
+  se resolve com `HostKeyAlias` por bloco.
+- `lxc:<nó>:<vmid>` — container LXC inspecionado por **`pct exec`** no nó Proxmox (o host já é
+  root e enxerga o container). **Sem sshd/chave no container**; o `lxcfs` virtualiza `/proc`,
+  então disk/mem/load são por-container. `run_on` embrulha o comando em base64.
+
 ## Arquitetura
 
 ```
