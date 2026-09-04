@@ -1,13 +1,14 @@
-# inventário do bolha-watch — copiar p/ hosts.list  (o real é gitignored).
-# 1 alvo por linha:  <alias-ssh>  <label>  [profile]
-#   - '#' comenta; linhas em branco ignoradas
-#   - 'local' = o próprio host onde o watch roda (sem ssh)
-#   - <alias-ssh> tem que resolver no ~/.ssh/config de quem roda (box ou seu Mac)
-#   - profile (col3, opcional) = arquivo em profiles.d/ com overrides; vazio = default
+# watch inventory — copy to hosts.list  (the real one is gitignored).
+# one target per line:  <ssh-alias>  <label>  [profile]
+#   - '#' comments; blank lines ignored
+#   - 'local' = the host where watch runs itself (no ssh)
+#   - <ssh-alias> must resolve in the runner's ~/.ssh/config (the box or your laptop)
+#   - profile (col3, optional) = a file in profiles.d/ with overrides; empty = default
+#   - lxc:<node>:<vmid> = an LXC container inspected via `pct exec` on the Proxmox node
 #
-# exemplos:
-local                    status
-# tango                  proxmox-tango
-# sierra                 proxmox-sierra
-# ns1-claude             ns1              small-box   # 2 vCPU, load pulsante
-# bunkerweb-tango-claude bw-tango
+# examples:
+local                status
+# web-1              web
+# db-1               db
+# edge-1             edge             small-box   # 2 vCPU, bursty load
+# lxc:proxmox-1:105  app-in-lxc

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# checks.d/00-reach.sh — o host responde ao SSH? Roda PRIMEIRO (prefixo 00).
-# Se cair, seta SKIP_HOST=1 → os checks de recurso pulam o host (sem enxurrada
-# de warning) e o próprio "reach BAD" vira o alerta.
+# checks.d/00-reach.sh — does the host answer SSH? Runs FIRST (prefix 00).
+# If it's down, sets SKIP_HOST=1 → resource checks skip the host (no flood of
+# warnings) and the "reach BAD" itself becomes the alert.
 
 check_run_reach() {
   if [ "$CUR_HOST" = "local" ]; then
@@ -11,7 +11,7 @@ check_run_reach() {
   if run_on "$CUR_HOST" 'true' >/dev/null 2>&1; then
     report "reach" "ssh" "OK" "ssh ok" "" "$REACH_MIN_DURATION"
   else
-    report "reach" "ssh" "BAD" "SSH não respondeu (${SSH_TIMEOUT}s)" "" "$REACH_MIN_DURATION"
+    report "reach" "ssh" "BAD" "SSH did not respond (${SSH_TIMEOUT}s)" "" "$REACH_MIN_DURATION"
     SKIP_HOST=1
   fi
 }

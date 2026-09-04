@@ -1,11 +1,11 @@
-# segredos e estado de runtime — NUNCA versionar
+# secrets and runtime state — NEVER commit
 watch.env
 state/
 acks/
 *.log
 .lock
 
-# inventários locais / temporários
+# local / temporary inventories
 *.list
 !hosts.list.example
 one.list
