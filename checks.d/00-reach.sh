@@ -12,6 +12,7 @@ check_run_reach() {
     report "reach" "ssh" "OK" "ssh ok" "" "$REACH_MIN_DURATION"
   else
     report "reach" "ssh" "BAD" "SSH did not respond (${SSH_TIMEOUT}s)" "" "$REACH_MIN_DURATION"
+    # shellcheck disable=SC2034  # read by the other checks
     SKIP_HOST=1
   fi
 }

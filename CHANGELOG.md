@@ -3,6 +3,10 @@
 All notable changes to vigia (the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## Unreleased
+
+- Code clean-up so shellcheck passes; no change in behavior.
+
 ## 1.0.0 — 2026-11-09
 
 First versioned release; what vigia does today:

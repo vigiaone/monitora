@@ -56,7 +56,7 @@ case "${1:-}" in
     any=0
     shopt -s nullglob
     for f in "${ACK_DIR}"/*; do
-      any=1; IFS='|' read -r rn until label check subject created <"$f"
+      any=1; IFS='|' read -r rn until label check subject _ <"$f"
       printf '%-16s %-6s %-18s mode=%-8s %s\n' "$label" "$check" "$subject" "$rn" \
         "$([ "${until:-0}" -gt 0 ] && echo "until $(fmt_date "$until")" || echo "no expiry")"
     done
@@ -125,8 +125,10 @@ while read -r alias label profile _rest; do
   [ -z "${label:-}" ] && label="$alias"
   [ "$alias" = "local" ] && [ "$label" = "local" ] && label="$(hostname -s)"
 
+  # shellcheck disable=SC2034  # CUR_*/SKIP_HOST are read by the sourced checks.d/*
   CUR_HOST="$alias"; CUR_LABEL="$label"; CUR_PROFILE="${profile:-default}"
   apply_profile "$CUR_PROFILE"
+  # shellcheck disable=SC2034  # read by checks.d/*
   SKIP_HOST=0
   n_hosts=$((n_hosts+1))
   progress_tick "$n_hosts" "$n_total" "$CUR_LABEL"

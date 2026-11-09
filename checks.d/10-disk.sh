@@ -15,8 +15,8 @@ check_run_disk() {
   inodes=$(printf '%s\n' "$out" | sed -n '/==INODES==/,$p'  | grep -v '==INODES==')
 
   # bytes: fs type size used avail cap mount
-  local fs type size used avail cap mount pct
-  while read -r fs type size used avail cap mount; do
+  local fs type avail cap mount pct
+  while read -r fs type _ _ avail cap mount; do
     [ "$fs" = "Filesystem" ] && continue
     printf '%s' "$type" | grep -qE "^(${_disk_blocklist})$" && continue
     [ -z "$mount" ] && continue
@@ -30,8 +30,8 @@ check_run_disk() {
   done <<<"$bytes"
 
   # inodes: fs type inodes iused ifree iusepct mount
-  local ino iused ifree ipct
-  while read -r fs type ino iused ifree ipct mount; do
+  local ifree ipct
+  while read -r fs type _ _ ifree ipct mount; do
     [ "$fs" = "Filesystem" ] && continue
     printf '%s' "$type" | grep -qE "^(${_disk_blocklist})$" && continue
     [ -z "$mount" ] && continue

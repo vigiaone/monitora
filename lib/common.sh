@@ -32,9 +32,13 @@ TUNABLES="DISK_PCT DISK_INODE_PCT MEM_PCT MEM_MIN_DURATION LOAD_FACTOR REACH_MIN
 : "${REPORT_MODE:=0}"   # --no-notify: only print the table, do NOT notify or touch state
 
 # ---- current per-host state (set by the orchestrator loop) ----
+# (read by the sourced checks.d/*, hence the SC2034 disables)
+# shellcheck disable=SC2034
 CUR_HOST=""
 CUR_LABEL=""
+# shellcheck disable=SC2034
 CUR_PROFILE=""
+# shellcheck disable=SC2034
 SKIP_HOST=0             # reach sets 1 → resource checks skip the host
 
 # ---- run event collectors ----
@@ -48,7 +52,8 @@ CHECKS=()
 register_check() { CHECKS+=("$1"); }
 
 log() {
-  local msg="[$(date '+%F %T')] $*"
+  local msg
+  msg="[$(date '+%F %T')] $*"
   echo "$msg" >>"$LOG_FILE"
   [ "$CLAUDE_FMT" = "1" ] || echo "$msg" >&2
 }
@@ -82,6 +87,7 @@ snapshot_base() { local v; for v in $TUNABLES; do printf -v "BASE_$v" '%s' "${!v
 apply_profile() {                       # $1 = profile name ('' = default)
   local name="$1" v b
   for v in $TUNABLES; do b="BASE_$v"; printf -v "$v" '%s' "${!b}"; done
+  # shellcheck source=/dev/null  # profile chosen at runtime
   [ -n "$name" ] && [ "$name" != "default" ] && [ -f "${PROFILE_DIR}/${name}.conf" ] && \
     . "${PROFILE_DIR}/${name}.conf"
   return 0
@@ -92,9 +98,9 @@ apply_profile() {                       # $1 = profile name ('' = default)
 _ACK_RN=""; _ACK_UNTIL=0
 ack_active() {                          # $1 = key ; returns 0 if the ack is in effect
   _ACK_RN=""; _ACK_UNTIL=0
-  local f="${ACK_DIR}/$1" rn until note
+  local f="${ACK_DIR}/$1" rn until
   [ -f "$f" ] || return 1
-  IFS='|' read -r rn until note <"$f"
+  IFS='|' read -r rn until _ <"$f"
   : "${until:=0}"
   if [ "$until" -gt 0 ] && [ "$(now)" -gt "$until" ]; then
     [ "$REPORT_MODE" = "1" ] || rm -f "$f"   # don't delete an expired ack in read-only mode
@@ -208,7 +214,8 @@ flush_alerts() {
   local n_new="${#EV_NEW[@]}" n_re="${#EV_RENOTIFY[@]}" n_rec="${#EV_RECOVERY[@]}"
   if [ $(( n_new + n_re + n_rec )) -eq 0 ]; then log "no events."; return 0; fi
 
-  local text="🚨 ${WATCH_LABEL} — $(date '+%F %T')" e
+  local text e
+  text="🚨 ${WATCH_LABEL} — $(date '+%F %T')"
   for e in "${EV_NEW[@]}";      do text+=$'\n'"🔴 $e"; done
   for e in "${EV_RENOTIFY[@]}"; do text+=$'\n'"🔁 (still) $e"; done
   for e in "${EV_RECOVERY[@]}"; do text+=$'\n'"✅ (ok) $e"; done
