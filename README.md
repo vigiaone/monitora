@@ -150,7 +150,7 @@ Ideas for future `checks.d/`: `dns` (resolution/zone serial), `ntp` (offset), `s
 
 ```sh
 # on the runner host (or wherever it will run)
-git clone https://gitlab.gutocarvalho.net/open/watch.git ~/watch
+git clone https://gitlab.gutocarvalho.net/open/gcn/vigia.git ~/watch
 cd ~/watch
 cp watch.env.example watch.env && chmod 600 watch.env   # fill in Mastodon token + webhook
 cp hosts.list.example hosts.list                        # fill in the inventory
@@ -180,6 +180,23 @@ Adding a channel is a small function in `lib/common.sh` (see `send_mattermost`/`
   your Mastodon fills its disk, the very alert that would warn you might not go out — that's why
   there are **two channels** (ideally on separate infra). A dead-man's-switch (heartbeat) is a TODO.
 - **Run under `bash`** (bashisms break in zsh). `local` checks assume Linux (`/proc`, `df -T`, `nproc`).
+
+## Testing and security
+
+GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge request; the shared
+security stage (from `open/gcn/ci-templates`) runs on `main` and on merge requests.
+
+- Blocking: `syntax` (`bash -n` on every script), `changelog` (every version has its
+  `CHANGELOG.md` entry), `gitleaks` (secrets committed to the repository) and `trivy` (critical
+  vulnerabilities with a fix, secrets and misconfigurations).
+- Informative (reported, not blocking): `shellcheck`, `semgrep`, `yamllint` and `poutine`
+  (security of the CI pipeline itself).
+
+The checks need real hosts, so CI does not run them; try a change with `--no-notify` and
+`--dry-run` first. Changing the code, by hand or with a coding agent? Read
+[AGENTS.md](AGENTS.md) first.
+
+Found a vulnerability? Please write to contato@gutocarvalho.net instead of opening a public issue.
 
 ## License
 
