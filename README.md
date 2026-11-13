@@ -24,6 +24,7 @@ install on the hosts — just SSH access from wherever the runner lives.
 - [Deploy](#deploy)
 - [Configuration (`watch.env`)](#configuration-watchenv)
 - [Known limitations](#known-limitations)
+- [Testing and security](#testing-and-security)
 - [License](#license)
 
 ## What it checks (today)
