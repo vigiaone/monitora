@@ -11,6 +11,21 @@ as a **Mastodon DM** and/or a **Mattermost** message. You see it, you fix it.
 Works on any infrastructure you can reach over SSH (plus local checks and Proxmox LXC). Nothing to
 install on the hosts — just SSH access from wherever the runner lives.
 
+## Contents
+
+- [What it checks (today)](#what-it-checks-today)
+- [Anti-noise (what makes it usable)](#anti-noise-what-makes-it-usable)
+- [Run modes](#run-modes)
+- [ACK / silence](#ack--silence)
+- [Profiles (per-host thresholds)](#profiles-per-host-thresholds)
+- [Target types (column 1 of the inventory)](#target-types-column-1-of-the-inventory)
+- [Architecture](#architecture)
+- [Writing a new check (the point of `checks.d/`)](#writing-a-new-check-the-point-of-checksd)
+- [Deploy](#deploy)
+- [Configuration (`watch.env`)](#configuration-watchenv)
+- [Known limitations](#known-limitations)
+- [License](#license)
+
 ## What it checks (today)
 
 | Check | Alerts when | Detail |
