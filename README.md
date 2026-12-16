@@ -12,9 +12,10 @@ and/or an **ntfy** push. You see it, you fix it.
 Works on any infrastructure you can reach over SSH, plus local checks and Proxmox guests (LXC
 through `pct exec`, VMs through `qm guest exec`). Nothing to install on the hosts.
 
-vigia 2.x is the Go port of the original Bash script (1.x, still in the repository as
-`watch.sh` until the switch). It reads the same `hosts.list`, `profiles.d/` and `watch.env`, keeps
-the same state machine, and sends the same messages.
+vigia 2.x is the Go port of the original Bash script (1.x). It reads the same `hosts.list`,
+`profiles.d/` and `watch.env`, keeps the same state machine, and sends the same messages. The
+Bash files stay in the repository for one release, as the rollback path and as the oracle the
+state-machine tests run against; they go in 2.1.
 
 ## Contents
 
@@ -29,6 +30,7 @@ the same state machine, and sends the same messages.
 - [Configuration (`watch.env`)](#configuration-watchenv)
 - [Deploy](#deploy)
 - [Moving from the bash version](#moving-from-the-bash-version)
+- [Architecture](#architecture)
 - [Testing and security](#testing-and-security)
 - [License](#license)
 
@@ -242,6 +244,43 @@ crontab -e                                      # swap watch.sh for: vigia run -
 ```
 
 To keep the old texts, set `VIGIA_LANG=pt` and `WATCH_LABEL=<old name>` in `watch.env`.
+
+## Architecture
+
+**Why it exists.** A small fleet needs to hear about a full disk or a dead service before its
+users do, without running a metrics stack to get there. vigia keeps no time series: it measures,
+compares with the last state, and speaks only on a change.
+
+**How a run works.**
+
+1. Takes the run lock (`DIR/.lock`), so two runs never overlap.
+2. Reads the inventory (`hosts.list` + `profiles.d/`), the declared checks (`checks.toml`) and
+   `watch.env`.
+3. Opens one SSH connection per host (in parallel, Proxmox guests one at a time per node) and
+   runs the built-in checks (reach, disk and inodes, memory, load) and the declared ones (unit,
+   port, http, dig, cert).
+4. Feeds each measurement to the state machine: OK, PENDING (crossed once, wait for the hold),
+   ALERT, renotify, recovery; acks mute or delay a known alert.
+5. Sends one digest per run to the channels that are on (Mastodon thread, Mattermost, ntfy with
+   one push per event), then, if set, a Kuma push saying the run happened.
+6. Writes the new states and forgets keys not measured for `VIGIA_GC_RUNS` runs.
+
+**Components and where data lives.**
+
+| Part | Package | Data |
+|---|---|---|
+| CLI, lock, log | `main.go` | `DIR/watch.log`, `DIR/.lock` |
+| Configuration | `internal/config` | `watch.env`, profiles (read as `KEY=value`, no shell) |
+| Inventory | `internal/inventory` | `hosts.list` |
+| SSH and Proxmox guard | `internal/remote` | `~/.ssh/config`, `~/.ssh/known_hosts` (read only) |
+| Checks | `internal/checks` | `checks.toml` (site-specific, not versioned) |
+| State and acks | `internal/state` | `DIR/state.db` (SQLite) |
+| Collection and report | `internal/sweep` | none |
+| Alerts | `internal/alert` | sent through open/gcn/goweb `notify` |
+| Texts | `internal/i18n` | en and pt |
+
+Measured text from hosts is data: control characters are stripped where it is created, `@` is
+defanged before any channel sees it, and URLs lose userinfo and query before they are shown.
 
 ## Testing and security
 

@@ -22,3 +22,6 @@ checks.toml
 one.list
 out.txt
 trace.txt
+
+# OS junk
+.DS_Store
