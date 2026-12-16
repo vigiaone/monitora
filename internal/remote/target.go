@@ -126,7 +126,8 @@ func (t localTarget) Run(ctx context.Context, cmd string) Result {
 		ctx, cancel = context.WithTimeout(ctx, t.r.Settings.RunTimeout)
 		defer cancel()
 	}
-	c := exec.CommandContext(ctx, "bash", "-c", cmd) // #nosec G204 -- commands are the checks' own
+	// the command is built by a check from constants and validated checks.toml values
+	c := exec.CommandContext(ctx, "bash", "-c", cmd) // #nosec G204 nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	var out bytes.Buffer
 	c.Stdout = &limitWriter{w: &out, n: maxOutput}
 	err := c.Run()

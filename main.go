@@ -85,7 +85,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// watch.sh kept its acks next to itself; vigia uses DIR. Refuse a DIR without an
 	// inventory, so an ack typed in the wrong directory never lands in a state.db the timer
 	// does not read.
-	if _, err := os.Stat(cfg.Hosts); err != nil && cmd != "version" {
+	if _, err := os.Stat(cfg.Hosts); err != nil && cmd != "version" { // #nosec G703 -- the operator's own inventory path
 		fmt.Fprintf(stderr, "%s not found: run in vigia's directory or pass --dir (or set VIGIA_DIR)\n", cfg.Hosts)
 		return 2
 	}
