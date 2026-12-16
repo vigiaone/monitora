@@ -1,66 +1,88 @@
 # AGENTS.md — vigia
 
-Notes for coding agents (and people) changing vigia (the `watch` script). The
-[README](README.md) says what it checks and how to deploy it; this file says how to change it
-without making it noisy or unsafe.
+Notes for coding agents (and people) changing vigia. The [README](README.md) says what it checks
+and how to deploy it; this file says how to change it without making it noisy or unsafe.
 
 ## What it is
 
-A Bash fleet watcher run from cron (every ~20 min) on a runner host. It reads an inventory
-(`hosts.list`), runs each check in `checks.d/` against each host (`ssh`, `local`, or
-`lxc:<node>:<vmid>` through `pct exec`), keeps a state file per host+check+subject, and sends a
-message to Mastodon (DM) and/or Mattermost only when a state changes, plus periodic reminders.
+A Go fleet watcher run from a timer (every ~20 min) on a runner host. It reads an inventory
+(`hosts.list`), runs the built-in checks and the ones declared in `checks.toml` against each host
+(`local`, ssh, `lxc:<node>:<vmid>` through `pct exec`, `vm:<node>:<vmid>` through
+`qm guest exec`), keeps a state per host+check+subject in SQLite, and notifies (Mastodon DM,
+Mattermost, ntfy) only when a state changes, plus periodic reminders.
+
+The Bash version (`watch.sh`, `lib/common.sh`, `checks.d/`) stays until production switches;
+it is also the oracle for the state-machine test. Phase 2 (a `worker` on goweb `jobs`, a
+`serve` with the `/api/v1` API and a read-only panel) is not built yet: `sweep.Collect` and
+`sweep.Apply` are the seams it will call.
 
 ## Commands
 
 ```sh
-for f in watch.sh lib/common.sh checks.d/*.sh profiles.d/*.conf; do bash -n "$f"; done   # what CI runs
-shellcheck watch.sh lib/common.sh checks.d/*.sh        # lint (advisory in CI)
-cp hosts.list.example hosts.list                        # inventory with just "local"
-bash watch.sh --no-notify                               # read-only table: no state, no messages
-bash watch.sh --dry-run                                 # full run, prints the digest instead of sending
-~/storage/bin/sec-check .                               # the CI security gates, locally (if you have it)
+gofmt -l .                      # must print nothing
+go vet ./...
+go test -p 1 ./...              # what CI runs
+VIGIA_BASH_COMMON=$PWD/lib/common.sh go test ./internal/sweep/   # + the live bash oracle (bash >= 4)
+go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
+~/storage/bin/sec-check .       # the CI security gates, locally
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o vigia .
+vigia report --dir DIR          # read-only table: no state, no lock, no messages
+vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/state.db)
 ```
-
-Always run it with `bash` (not `zsh`/`sh`). `local` checks assume Linux (`/proc`, `df -T`, `nproc`).
 
 ## Map
 
 | Path | What it holds |
 |---|---|
-| `watch.sh` | entry point: `ack`/`unack`/`acks` subcommands, run modes, lock (`flock`, when present), quiet window, the host × check loop, the digest |
-| `lib/common.sh` | defaults (tunables), `run_on` (ssh/local/lxc), `report` (the state machine), acks, profiles, `send_mastodon`/`send_mattermost`, the `--no-notify` table |
-| `checks.d/NN-name.sh` | one check each; `00-reach` runs first and sets `SKIP_HOST` |
-| `profiles.d/*.conf` | per-host threshold overrides (inventory column 3) |
-| `watch.env.example`, `hosts.list.example` | templates for the two local files (secrets, inventory) |
-| `state/`, `acks/`, `watch.env`, `hosts.list` | runtime files, gitignored: never commit them |
+| `main.go` | the CLI: run/report/ack/unack/acks/import/config, lock, quiet window, logging, heartbeat |
+| `internal/config` | defaults < env < `watch.env` < profile; `watch.env` and profiles parsed without a shell |
+| `internal/inventory` | `hosts.list` |
+| `internal/remote` | ssh_config subset, the SSH pool (one connection per alias, known_hosts enforced), targets, the PVE guard |
+| `internal/checks` | the `Check` interface, built-ins (reach, disk+inode, mem, load), declared checks from `checks.toml` |
+| `internal/state` | the state machine (`Step`), the bash-compatible `Key`, SQLite store, acks, import, GC |
+| `internal/sweep` | parallel collection in inventory order, `Apply` (state machine over observations), the report table |
+| `internal/alert` | digest, Mastodon thread split, ntfy, Kuma push, the `Sender` |
+| `internal/i18n` | every text in en and pt (pt = bolha-watch's texts byte for byte) |
+| `checks.toml.example`, `watch.env.example`, `hosts.list.example` | templates for the local files |
+| `docs/decisions/` | decisions that are expensive to change |
 
 ## Rules a change must keep
 
-1. **Notify on transitions only.** All dedup, reminders (`RENOTIFY`), recoveries, hysteresis
-   (`min_duration`) and acks live in `report()`. A check only measures and calls
-   `report <check> <subject> <BAD|OK> <msg> <detail> [min_duration]`, then `register_check`.
-2. **`--no-notify` is read-only**: it must not write state, take the lock or send anything (it is
-   run from laptops while the cron runs elsewhere). `--dry-run` must not send.
-3. **Checks respect `SKIP_HOST`** (the host did not answer `reach`) and log a warning instead of
-   alerting when their own command fails.
-4. **Secrets only in `watch.env`** (chmod 600, gitignored). No token, webhook, host name or IP in
-   the repository; examples use placeholders.
-5. **Precedence of settings**: defaults in `lib/common.sh` < `watch.env` < profile. A new tunable
-   is added to `TUNABLES` so profiles can override it, and to the README table.
-6. Bash only, no extra dependencies on the hosts: checks run plain POSIX tools over `ssh`.
-7. Everything in English (code, comments, messages, README).
+1. **Notify on transitions only.** Dedup, reminders, recoveries, holds and acks live in
+   `state.Step` and `sweep.Apply`. A check only measures and calls `h.Report(Obs{...})`.
+   `TestStateMachineMatchesBash` must keep passing: change `oracle.golden` only together with a
+   deliberate behaviour change, written in the CHANGELOG.
+2. **`report` is read-only**: no state write, no lock, no message (it runs from laptops while the
+   timer runs elsewhere). `--dry-run` never sends.
+3. **Checks respect `h.Skip`** (the host did not answer `reach`); when their own command fails
+   they call `h.Warn` (log + keep the keys alive) instead of reporting BAD, unless the bash
+   check reported BAD in that case.
+4. **Output does not depend on timing**: hosts are measured in parallel, observations are applied
+   and printed in inventory × check order.
+5. **Proxmox guests**: never hold the node lock longer than one command; guests of one node run
+   one at a time; the guard string (`remote.GuardCommand`, pinned by a test) is shared with the
+   bash version, so both must agree while both exist.
+6. **known_hosts is enforced and never written.**
+7. **Secrets only in `watch.env`** (chmod 600, gitignored), never in logs or errors (URLs are
+   reduced to scheme://host). No host name, URL or IP of a real fleet in the repository:
+   `checks.toml`, `hosts.list`, `state.db` are gitignored; examples use placeholders.
+8. **Both languages**: every text in `internal/i18n` in en and pt (`TestTextsInBothLanguages`).
+   Changing a pt text changes what people already receive: don't, unless that is the point.
+9. **New settings** are validated in `config.Load`, listed in the README table and
+   `watch.env.example`. A new per-host threshold also goes into `TunableNames`.
+10. Code, comments, commits and the README in English.
 
 ## Releasing
 
-There are no tags or packages: people deploy by cloning `main`. Still, every user-visible change
-gets a version: bump `VERSION` (fix = patch, new check/option = minor, a changed inventory or
-`watch.env` format = major) and add the `## X.Y.Z — YYYY-MM-DD` entry to `CHANGELOG.md` (the
-`changelog` job fails without it). Docs, CI or tests alone need no bump.
+`VERSION` holds `X.Y.Z`; CI adds the build number (`X.Y.Z-BUILD`) and keeps a linux/amd64 binary
+as an artifact. Fix = patch, new check type or option = minor, a changed inventory, `watch.env`
+or `checks.toml` format = major. Every version needs its `## X.Y.Z — YYYY-MM-DD` entry in
+`CHANGELOG.md` (`TestChangelogHasVersion`). Docs, CI or tests alone need no bump.
 
 ## Security checks
 
-CI runs the shared security stage from `open/gcn/ci-templates` (`security.yml`, on `main` and merge
-requests): gitleaks and trivy block; shellcheck, semgrep, yamllint and poutine only report. The
-`syntax` (`bash -n` on every script) and `changelog` jobs block. The checks themselves need real
-hosts, so test a change with `--no-notify` and `--dry-run` before pushing.
+CI runs the shared security stage from `open/gcn/ci-templates` (betterleaks, govulncheck and trivy
+block; gosec, semgrep, yamllint, shellcheck and poutine inform), then vet, gofmt, the tests and
+govulncheck. For a gosec false positive use a narrow `#nosec G### -- reason`. Commands sent to
+hosts are built only from validated config (`checks.toml` values are checked against narrow
+patterns before they reach a shell).

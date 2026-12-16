@@ -1,0 +1,346 @@
+// Package config reads vigia's settings the way the bash version did: defaults, then the
+// process environment, then watch.env (it was sourced, so it won over the environment), and
+// per host a profile from profiles.d/ on top. watch.env and profiles are shell-style
+// KEY=value files; anything that would need a shell to evaluate is rejected, never guessed.
+package config
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Tunables are the per-host thresholds a profile may change. Raw keeps the text as written
+// (the alert messages print it verbatim, as bash did).
+type Tunables struct {
+	DiskPct          int
+	DiskInodePct     int
+	MemPct           int
+	MemMinDuration   int64
+	LoadFactor       float64
+	ReachMinDuration int64
+	Renotify         int64
+	Raw              map[string]string
+}
+
+// TunableNames are the variables a profile can set (TUNABLES in the bash version).
+var TunableNames = []string{"DISK_PCT", "DISK_INODE_PCT", "MEM_PCT", "MEM_MIN_DURATION", "LOAD_FACTOR", "REACH_MIN_DURATION", "RENOTIFY"}
+
+var tunableDefaults = map[string]string{
+	"DISK_PCT": "85", "DISK_INODE_PCT": "85", "MEM_PCT": "90", "MEM_MIN_DURATION": "900",
+	"LOAD_FACTOR": "1.0", "REACH_MIN_DURATION": "0", "RENOTIFY": "21600",
+}
+
+// Config is everything a run needs.
+type Config struct {
+	Dir       string // base directory (hosts.list, profiles.d/, watch.env, state.db)
+	Hosts     string // WATCH_HOSTS or <dir>/hosts.list
+	Profiles  string // <dir>/profiles.d
+	Checks    string // VIGIA_CHECKS or <dir>/checks.toml
+	DB        string // VIGIA_DB or <dir>/state.db
+	LogFile   string // VIGIA_LOG or <dir>/watch.log ("-" = stderr only)
+	Lang      string // VIGIA_LANG: en (default) or pt
+	Label     string // WATCH_LABEL: name in the digest header and ntfy titles
+	Base      Tunables
+	vars      map[string]string
+	QuietFrom string // QUIET_START HH:MM
+	QuietTo   string // QUIET_END HH:MM
+
+	SSHTimeout      int // SSH_TIMEOUT (s)
+	RunTimeout      int // RUN_TIMEOUT (s)
+	PVEProbeTimeout int
+	PVEExecTimeout  int
+	PVELockWait     int
+	Parallel        int // VIGIA_PARALLEL: hosts swept at once
+	GCRuns          int // VIGIA_GC_RUNS: forget a key not seen for N runs (0 = never)
+	SSHConfig       string
+	KnownHosts      []string
+
+	MastodonURL      string
+	MastodonTarget   string
+	MastodonToken    string
+	MastodonMaxChars int
+	MattermostHook   string
+	NtfyURL          string
+	NtfyTopic        string
+	NtfyToken        string
+	KumaPushURL      string // VIGIA_KUMA_PUSH_URL: heartbeat at the end of each run (off when empty)
+}
+
+// Get returns a setting as read (env + watch.env), or "".
+func (c *Config) Get(k string) string { return c.vars[k] }
+
+// Load reads <dir>/watch.env over the environment and validates everything.
+func Load(dir string, environ []string) (*Config, error) {
+	vars := map[string]string{}
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			vars[k] = v
+		}
+	}
+	envFile := filepath.Join(dir, "watch.env")
+	if _, err := os.Stat(envFile); err == nil {
+		fileVars, err := ParseEnvFile(envFile)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range fileVars {
+			vars[k] = v
+		}
+	}
+	home, _ := os.UserHomeDir()
+	get := func(k, def string) string {
+		if v, ok := vars[k]; ok && v != "" {
+			return v
+		}
+		return def
+	}
+	c := &Config{
+		Dir:            dir,
+		vars:           vars,
+		Hosts:          get("WATCH_HOSTS", filepath.Join(dir, "hosts.list")),
+		Profiles:       filepath.Join(dir, "profiles.d"),
+		Checks:         get("VIGIA_CHECKS", filepath.Join(dir, "checks.toml")),
+		DB:             get("VIGIA_DB", filepath.Join(dir, "state.db")),
+		LogFile:        get("VIGIA_LOG", filepath.Join(dir, "watch.log")),
+		Lang:           get("VIGIA_LANG", "en"),
+		Label:          get("WATCH_LABEL", "vigia"),
+		QuietFrom:      get("QUIET_START", ""),
+		QuietTo:        get("QUIET_END", ""),
+		SSHConfig:      get("VIGIA_SSH_CONFIG", filepath.Join(home, ".ssh", "config")),
+		KnownHosts:     strings.Fields(get("VIGIA_KNOWN_HOSTS", filepath.Join(home, ".ssh", "known_hosts"))),
+		MastodonURL:    get("MASTODON_URL", ""),
+		MastodonTarget: get("MASTODON_TARGET", ""),
+		MastodonToken:  get("MASTODON_TOKEN", ""),
+		MattermostHook: get("MATTERMOST_WEBHOOK", ""),
+		NtfyURL:        get("NTFY_URL", ""),
+		NtfyTopic:      get("NTFY_TOPIC", ""),
+		NtfyToken:      get("NTFY_TOKEN", ""),
+		KumaPushURL:    get("VIGIA_KUMA_PUSH_URL", ""),
+	}
+	var errs []string
+	intVar := func(k, def string, min int) int {
+		n, err := strconv.Atoi(get(k, def))
+		if err != nil || n < min {
+			errs = append(errs, fmt.Sprintf("%s must be an integer >= %d", k, min))
+		}
+		return n
+	}
+	c.SSHTimeout = intVar("SSH_TIMEOUT", "10", 1)
+	c.RunTimeout = intVar("RUN_TIMEOUT", "90", 1)
+	c.PVEProbeTimeout = intVar("PVE_PROBE_TIMEOUT", "5", 1)
+	c.PVEExecTimeout = intVar("PVE_EXEC_TIMEOUT", "60", 1)
+	c.PVELockWait = intVar("PVE_LOCK_WAIT", "20", 0)
+	c.Parallel = intVar("VIGIA_PARALLEL", "8", 1)
+	c.GCRuns = intVar("VIGIA_GC_RUNS", "72", 0)
+	c.MastodonMaxChars = intVar("MASTODON_MAX_CHARS", "500", 100)
+	if c.Lang != "en" && c.Lang != "pt" {
+		errs = append(errs, "VIGIA_LANG must be en or pt")
+	}
+	for _, q := range []struct{ k, v string }{{"QUIET_START", c.QuietFrom}, {"QUIET_END", c.QuietTo}} {
+		if q.v != "" {
+			if _, err := hhmm(q.v); err != nil {
+				errs = append(errs, q.k+" must be HH:MM")
+			}
+		}
+	}
+	raw := map[string]string{}
+	for _, k := range TunableNames {
+		raw[k] = get(k, tunableDefaults[k])
+	}
+	base, err := ParseTunables(raw)
+	if err != nil {
+		errs = append(errs, err.Error())
+	}
+	c.Base = base
+	if c.MastodonToken != "" && (c.MastodonURL == "" || c.MastodonTarget == "") {
+		errs = append(errs, "MASTODON_TOKEN needs MASTODON_URL and MASTODON_TARGET")
+	}
+	if c.NtfyTopic != "" && c.NtfyURL == "" {
+		errs = append(errs, "NTFY_TOPIC needs NTFY_URL")
+	}
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("config: %s", strings.Join(errs, "; "))
+	}
+	return c, nil
+}
+
+// ParseTunables validates the raw values.
+func ParseTunables(raw map[string]string) (Tunables, error) {
+	t := Tunables{Raw: raw}
+	var bad []string
+	i := func(k string) int64 {
+		n, err := strconv.ParseInt(raw[k], 10, 64)
+		if err != nil || n < 0 {
+			bad = append(bad, k)
+		}
+		return n
+	}
+	t.DiskPct = int(i("DISK_PCT"))
+	t.DiskInodePct = int(i("DISK_INODE_PCT"))
+	t.MemPct = int(i("MEM_PCT"))
+	t.MemMinDuration = i("MEM_MIN_DURATION")
+	t.ReachMinDuration = i("REACH_MIN_DURATION")
+	t.Renotify = i("RENOTIFY")
+	f, err := strconv.ParseFloat(raw["LOAD_FACTOR"], 64)
+	if err != nil || f <= 0 {
+		bad = append(bad, "LOAD_FACTOR")
+	}
+	t.LoadFactor = f
+	if len(bad) > 0 {
+		return t, fmt.Errorf("bad threshold value for %s", strings.Join(bad, ", "))
+	}
+	return t, nil
+}
+
+// Profile returns the thresholds for a host: the base, plus profiles.d/<name>.conf when name
+// is set, not "default" and the file exists (a missing profile silently means the base, as
+// in bash). Only tunables are taken from a profile.
+func (c *Config) Profile(name string) (Tunables, error) {
+	if name == "" || name == "default" {
+		return c.Base, nil
+	}
+	f := filepath.Join(c.Profiles, name+".conf")
+	if _, err := os.Stat(f); err != nil {
+		return c.Base, nil
+	}
+	vars, err := ParseEnvFile(f)
+	if err != nil {
+		return c.Base, err
+	}
+	raw := map[string]string{}
+	for k, v := range c.Base.Raw {
+		raw[k] = v
+	}
+	for k, v := range vars {
+		if _, ok := tunableDefaults[k]; !ok {
+			return c.Base, fmt.Errorf("%s: %s is not a threshold a profile can set", f, k)
+		}
+		raw[k] = v
+	}
+	t, err := ParseTunables(raw)
+	if err != nil {
+		return c.Base, fmt.Errorf("%s: %v", f, err)
+	}
+	return t, nil
+}
+
+var assignRe = regexp.MustCompile(`^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
+
+// ParseEnvFile reads KEY=value lines: blank lines and comments are skipped, "export" is
+// allowed, values may be single- or double-quoted, an unquoted value ends at " #". A line
+// that is not an assignment, or a value that would need the shell (expansion, command
+// substitution), is an error.
+func ParseEnvFile(file string) (map[string]string, error) {
+	f, err := os.Open(file) // #nosec G304 -- the operator's own config file
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	out := map[string]string{}
+	sc := bufio.NewScanner(f)
+	n := 0
+	for sc.Scan() {
+		n++
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := assignRe.FindStringSubmatch(line)
+		if m == nil {
+			return nil, fmt.Errorf("%s:%d: not a KEY=value line", file, n)
+		}
+		v, err := shellValue(m[2])
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: %s: %v", file, n, m[1], err)
+		}
+		out[m[1]] = v
+	}
+	return out, sc.Err()
+}
+
+func shellValue(s string) (string, error) {
+	switch {
+	case strings.HasPrefix(s, "'"):
+		end := strings.Index(s[1:], "'")
+		if end < 0 {
+			return "", fmt.Errorf("unterminated quote")
+		}
+		if rest := strings.TrimSpace(s[end+2:]); rest != "" && !strings.HasPrefix(rest, "#") {
+			return "", fmt.Errorf("text after the closing quote")
+		}
+		return s[1 : end+1], nil
+	case strings.HasPrefix(s, `"`):
+		end := strings.Index(s[1:], `"`)
+		if end < 0 {
+			return "", fmt.Errorf("unterminated quote")
+		}
+		v := s[1 : end+1]
+		if strings.ContainsAny(v, "$`\\") {
+			return "", fmt.Errorf("needs shell expansion ($, ` or \\), write the literal value")
+		}
+		if rest := strings.TrimSpace(s[end+2:]); rest != "" && !strings.HasPrefix(rest, "#") {
+			return "", fmt.Errorf("text after the closing quote")
+		}
+		return v, nil
+	default:
+		if i := strings.Index(s, " #"); i >= 0 {
+			s = s[:i]
+		}
+		s = strings.TrimSpace(s)
+		if strings.ContainsAny(s, "$`\\\"' \t;&|<>()") {
+			return "", fmt.Errorf("needs the shell to evaluate; quote it or write the literal value")
+		}
+		return s, nil
+	}
+}
+
+func hhmm(s string) (int, error) {
+	h, m, ok := strings.Cut(s, ":")
+	hh, err1 := strconv.Atoi(h)
+	mm, err2 := strconv.Atoi(m)
+	if !ok || err1 != nil || err2 != nil || hh < 0 || hh > 23 || mm < 0 || mm > 59 {
+		return 0, fmt.Errorf("bad time %q", s)
+	}
+	return hh*60 + mm, nil
+}
+
+// InQuietWindow reports whether t is inside [QUIET_START, QUIET_END), wrapping midnight.
+// Both must be set.
+func (c *Config) InQuietWindow(t time.Time) bool {
+	if c.QuietFrom == "" || c.QuietTo == "" {
+		return false
+	}
+	s, _ := hhmm(c.QuietFrom)
+	e, _ := hhmm(c.QuietTo)
+	now := t.Hour()*60 + t.Minute()
+	if s <= e {
+		return now >= s && now < e
+	}
+	return now >= s || now < e
+}
+
+// ParseDuration reads "30d", "24h", "90m", "3600s" or plain seconds (the ack's expiry).
+func ParseDuration(s string) (int64, error) {
+	mult := int64(1)
+	switch {
+	case strings.HasSuffix(s, "d"):
+		mult, s = 86400, strings.TrimSuffix(s, "d")
+	case strings.HasSuffix(s, "h"):
+		mult, s = 3600, strings.TrimSuffix(s, "h")
+	case strings.HasSuffix(s, "m"):
+		mult, s = 60, strings.TrimSuffix(s, "m")
+	case strings.HasSuffix(s, "s"):
+		s = strings.TrimSuffix(s, "s")
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("bad duration %q (use Nd, Nh, Nm, Ns or seconds)", s)
+	}
+	return n * mult, nil
+}

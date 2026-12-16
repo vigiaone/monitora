@@ -1,0 +1,491 @@
+// Command vigia is a minimalist fleet watcher: it sweeps an inventory of hosts (local, SSH,
+// Proxmox LXC/VM guests), keeps a state machine per host+check+subject and only nudges you
+// (Mastodon DM, Mattermost, ntfy) when something crosses a threshold, reminds you while it
+// lasts and tells you when it is back.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/alert"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/inventory"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/remote"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/sweep"
+)
+
+const usage = `usage: vigia <command> [--dir DIR] [options]
+
+  run [--dry-run] [--claude-fmt]   one sweep: state machine + notifications
+                                   (--dry-run: prints the digest instead of sending)
+  report                           read-only table of the whole fleet (no state, no lock, no messages)
+  ack <label> <check> <subject> [mute|daily|weekly|hourly|<sec>] [<Nd|Nh|Nm|Ns>]
+  unack <label> <check> <subject>
+  acks                             list the acks
+  import [--state DIR] [--acks DIR]  import the bash version's state/ and acks/ (default: DIR/state, DIR/acks)
+  config                           validate watch.env, profiles, checks.toml, hosts.list and the ssh config
+  version
+
+DIR (default $VIGIA_DIR, else the current directory) holds hosts.list, profiles.d/,
+checks.toml, watch.env and state.db.
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprint(stdout, usage)
+		return 0
+	}
+	cmd, args := args[0], args[1:]
+	if cmd == "version" || cmd == "--version" {
+		fmt.Fprintln(stdout, "vigia", version)
+		return 0
+	}
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("dir", os.Getenv("VIGIA_DIR"), "base directory")
+	dry := fs.Bool("dry-run", false, "run: send nothing, print the digest")
+	claude := fs.Bool("claude-fmt", false, "run: print STATE|... and SUMMARY|... lines")
+	stateDir := fs.String("state", "", "import: the bash state/ directory")
+	ackDir := fs.String("acks", "", "import: the bash acks/ directory")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *dir == "" {
+		*dir = "."
+	}
+	abs, err := filepath.Abs(*dir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	cfg, err := config.Load(abs, os.Environ())
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	app := &app{cfg: cfg, lang: i18n.Lang(cfg.Lang), stdout: stdout, stderr: stderr, quiet: *claude}
+	switch cmd {
+	case "run":
+		return app.sweep(false, *dry, *claude)
+	case "report":
+		return app.sweep(true, false, false)
+	case "ack":
+		return app.ack(fs.Args())
+	case "unack":
+		return app.unack(fs.Args())
+	case "acks":
+		return app.acks()
+	case "import":
+		return app.importBash(*stateDir, *ackDir)
+	case "config":
+		return app.checkConfig()
+	}
+	fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usage)
+	return 2
+}
+
+type app struct {
+	cfg    *config.Config
+	lang   i18n.Lang
+	stdout io.Writer
+	stderr io.Writer
+	quiet  bool // --claude-fmt: log only to the file
+}
+
+// log writes "[YYYY-MM-DD HH:MM:SS] msg" to the log file and, unless quiet, to stderr.
+func (a *app) log(format string, args ...any) {
+	line := fmt.Sprintf("[%s] %s", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, args...))
+	if a.cfg.LogFile != "" && a.cfg.LogFile != "-" {
+		if f, err := os.OpenFile(a.cfg.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil { // #nosec G304 -- VIGIA_LOG
+			fmt.Fprintln(f, line)
+			f.Close()
+		}
+	}
+	if !a.quiet {
+		fmt.Fprintln(a.stderr, line)
+	}
+}
+
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	st, err := f.Stat()
+	return err == nil && st.Mode()&os.ModeCharDevice != 0
+}
+
+func (a *app) loadChecks() ([]checks.Check, error) {
+	specs, err := checks.LoadSpecs(a.cfg.Checks)
+	if err != nil {
+		return nil, err
+	}
+	return append(checks.Builtins(), specs...), nil
+}
+
+func (a *app) runner() (*remote.Runner, *remote.Pool, error) {
+	sc, err := remote.ParseSSHConfig(a.cfg.SSHConfig)
+	if err != nil {
+		return nil, nil, err
+	}
+	pool := &remote.Pool{Config: sc, KnownHosts: a.cfg.KnownHosts, ConnectTimeout: time.Duration(a.cfg.SSHTimeout) * time.Second}
+	r := &remote.Runner{Pool: pool, Log: a.log, Settings: remote.Settings{
+		RunTimeout:      time.Duration(a.cfg.RunTimeout) * time.Second,
+		PVEProbeTimeout: a.cfg.PVEProbeTimeout,
+		PVEExecTimeout:  a.cfg.PVEExecTimeout,
+		PVELockWait:     a.cfg.PVELockWait,
+	}}
+	return r, pool, nil
+}
+
+// sweep is `run` and `report`.
+func (a *app) sweep(report, dry, claude bool) int {
+	start := time.Now()
+	if !report {
+		release, ok, err := lock(filepath.Join(a.cfg.Dir, ".lock"))
+		if err != nil {
+			a.log("lock: %v", err)
+			return 1
+		}
+		if !ok {
+			a.log("%s", a.lang.T("log.locked"))
+			return 0
+		}
+		defer release()
+		if !dry && a.cfg.InQuietWindow(start) {
+			a.log("%s", a.lang.T("log.quiet", a.cfg.QuietFrom, a.cfg.QuietTo))
+			a.heartbeat("up", "quiet window", start)
+			return 0
+		}
+	}
+	cks, err := a.loadChecks()
+	if err != nil {
+		a.log("%v", err)
+		return 1
+	}
+	hosts, err := inventory.Parse(a.cfg.Hosts, inventory.ShortHostname())
+	if err != nil {
+		a.log("%v", err)
+		return 1
+	}
+	r, pool, err := a.runner()
+	if err != nil {
+		a.log("%v", err)
+		return 1
+	}
+	defer pool.Close()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	sw := &sweep.Sweep{Cfg: a.cfg, Lang: a.lang, Hosts: hosts, Checks: cks, Runner: r, Log: a.log}
+	if report && isTerminal(a.stderr) {
+		sw.Progress = a.stderr
+	}
+	measured, err := sw.Collect(ctx)
+	if err != nil {
+		a.log("%v", err)
+		return 1
+	}
+
+	if report {
+		st, err := state.Open(a.cfg.DB, true)
+		if err != nil {
+			a.log("%v", err)
+			return 1
+		}
+		defer st.Close()
+		rows, err := sweep.Rows(st, measured, time.Now().Unix())
+		if err != nil {
+			a.log("%v", err)
+			return 1
+		}
+		sweep.Render(a.stdout, a.lang, rows, time.Now(), isTerminal(a.stdout))
+		return 0
+	}
+
+	st, err := state.Open(a.cfg.DB, false)
+	if err != nil {
+		a.log("%v", err)
+		return 1
+	}
+	defer st.Close()
+	res, err := sweep.Apply(st, measured, func() int64 { return time.Now().Unix() }, a.cfg.GCRuns)
+	if err != nil {
+		a.log("state: %v", err)
+		return 1
+	}
+	if claude {
+		for _, l := range res.State {
+			fmt.Fprintln(a.stdout, l)
+		}
+	}
+	if res.GCed > 0 {
+		a.log("gc: forgot %d keys not seen for %d runs", res.GCed, a.cfg.GCRuns)
+	}
+	n := map[int]int{}
+	for _, e := range res.Events {
+		n[e.Kind]++
+	}
+	code := 0
+	switch {
+	case len(res.Events) == 0:
+		a.log("%s", a.lang.T("log.noevents"))
+	case dry:
+		a.log("%s", a.lang.T("log.dry"))
+		h, lines := alert.Digest(a.lang, a.cfg.Label, time.Now(), res.Events)
+		fmt.Fprintln(a.stderr, alert.Text(h, lines))
+	default:
+		if err := a.send(ctx, res.Events); err != nil {
+			a.log("send: %v", err)
+			code = 1
+		}
+		a.log("%s", a.lang.T("log.sent", n[alert.New], n[alert.Renotify], n[alert.Recovery]))
+	}
+	if claude {
+		d := 0
+		if dry {
+			d = 1
+		}
+		fmt.Fprintf(a.stdout, "SUMMARY|hosts=%d|checks=%d|new=%d|renotify=%d|recovery=%d|dry=%d\n",
+			len(hosts), len(cks), n[alert.New], n[alert.Renotify], n[alert.Recovery], d)
+	}
+	if !dry {
+		status, msg := "up", fmt.Sprintf("%d hosts, %d events", len(hosts), len(res.Events))
+		if code != 0 {
+			status, msg = "down", "notification failed"
+		}
+		a.heartbeat(status, msg, start)
+	}
+	return code
+}
+
+func (a *app) send(ctx context.Context, evs []alert.Event) error {
+	notify.UserAgent = "vigia/" + version
+	var push alert.Pusher
+	if a.cfg.NtfyTopic != "" {
+		push = &alert.Ntfy{URL: a.cfg.NtfyURL, Topic: a.cfg.NtfyTopic, Token: a.cfg.NtfyToken}
+	}
+	s, err := alert.NewSender(a.lang, a.cfg.Label, a.cfg.MastodonURL, a.cfg.MastodonToken, a.cfg.MastodonTarget,
+		a.cfg.MastodonMaxChars, a.cfg.MattermostHook, push)
+	if err != nil {
+		return err
+	}
+	return s.Send(ctx, time.Now(), evs)
+}
+
+func (a *app) heartbeat(status, msg string, start time.Time) {
+	if a.cfg.KumaPushURL == "" {
+		return
+	}
+	notify.UserAgent = "vigia/" + version
+	if err := alert.KumaPush(context.Background(), a.cfg.KumaPushURL, status, msg, time.Since(start)); err != nil {
+		a.log("%v", err)
+	}
+}
+
+// ---------------------------------------------------------------- acks
+
+func (a *app) ack(args []string) int {
+	if len(args) < 3 {
+		fmt.Fprintln(a.stdout, a.lang.T("ack.usage"))
+		return 2
+	}
+	label, check, subject := args[0], args[1], args[2]
+	mode, forr := "mute", ""
+	if len(args) > 3 {
+		mode = args[3]
+	}
+	if len(args) > 4 {
+		forr = args[4]
+	}
+	rn := ""
+	switch mode {
+	case "mute":
+		rn = state.Mute
+	case "daily":
+		rn = "86400"
+	case "weekly":
+		rn = "604800"
+	case "hourly":
+		rn = "3600"
+	default:
+		if mode == "" || strings.Trim(mode, "0123456789") != "" {
+			fmt.Fprintln(a.stdout, a.lang.T("ack.badmode", mode))
+			return 2
+		}
+		rn = mode
+	}
+	var until int64
+	if forr != "" {
+		d, err := config.ParseDuration(forr)
+		if err != nil {
+			fmt.Fprintln(a.stderr, err)
+			return 2
+		}
+		until = time.Now().Unix() + d
+	}
+	st, err := state.Open(a.cfg.DB, false)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	defer st.Close()
+	if err := st.PutAck(state.Ack{Key: state.Key(label, check, subject), Renotify: rn, Until: until,
+		Label: label, Check: check, Subject: subject, Created: time.Now().Format("2006-01-02 15:04:05")}); err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	out := a.lang.T("ack.done", label, check, subject, mode)
+	if until > 0 {
+		out += a.lang.T("ack.until", sweep.ShortDate(until))
+	}
+	fmt.Fprintln(a.stdout, out)
+	return 0
+}
+
+func (a *app) unack(args []string) int {
+	if len(args) < 3 {
+		fmt.Fprintln(a.stdout, a.lang.T("unack.usage"))
+		return 2
+	}
+	st, err := state.Open(a.cfg.DB, false)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	defer st.Close()
+	key := state.Key(args[0], args[1], args[2])
+	have, err := st.Ack(key)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	if have == nil {
+		fmt.Fprintln(a.stdout, a.lang.T("unack.none", args[0], args[1], args[2]))
+		return 0
+	}
+	if err := st.DeleteAck(key); err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	fmt.Fprintln(a.stdout, a.lang.T("unack.done", args[0], args[1], args[2]))
+	return 0
+}
+
+func (a *app) acks() int {
+	st, err := state.Open(a.cfg.DB, true)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	defer st.Close()
+	list, err := st.Acks()
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(a.stdout, a.lang.T("acks.none"))
+		return 0
+	}
+	for _, k := range list {
+		exp := a.lang.T("acks.forever")
+		if k.Until > 0 {
+			exp = a.lang.T("acks.until", sweep.ShortDate(k.Until))
+		}
+		fmt.Fprintln(a.stdout, a.lang.T("acks.line", k.Label, k.Check, k.Subject, k.Renotify, exp))
+	}
+	return 0
+}
+
+func (a *app) importBash(stateDir, ackDir string) int {
+	if stateDir == "" {
+		stateDir = filepath.Join(a.cfg.Dir, "state")
+	}
+	if ackDir == "" {
+		ackDir = filepath.Join(a.cfg.Dir, "acks")
+	}
+	st, err := state.Open(a.cfg.DB, false)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	defer st.Close()
+	run, err := st.NextRun()
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	res, err := st.Import(stateDir, ackDir, run)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	fmt.Fprintf(a.stdout, "imported %d states and %d acks (%d unreadable files skipped) into %s\n", res.States, res.Acks, res.Skipped, a.cfg.DB)
+	return 0
+}
+
+// checkConfig validates every input without connecting anywhere or printing a secret.
+func (a *app) checkConfig() int {
+	var problems []string
+	cks, err := a.loadChecks()
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+	hosts, err := inventory.Parse(a.cfg.Hosts, inventory.ShortHostname())
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+	r, _, err := a.runner()
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+	profiles := map[string]bool{}
+	for _, h := range hosts {
+		if _, err := a.cfg.Profile(h.Profile); err != nil {
+			problems = append(problems, err.Error())
+		}
+		profiles[h.Profile] = true
+		if r != nil {
+			if _, err := r.Target(h.Alias); err != nil {
+				problems = append(problems, err.Error())
+			}
+		}
+	}
+	on := func(set bool) string {
+		if set {
+			return "on"
+		}
+		return "off"
+	}
+	fmt.Fprintf(a.stdout, "dir %s\nhosts %d, checks %d, language %s, label %q\n", a.cfg.Dir, len(hosts), len(cks), a.cfg.Lang, a.cfg.Label)
+	fmt.Fprintf(a.stdout, "channels: mastodon %s, mattermost %s, ntfy %s, kuma push %s\n",
+		on(a.cfg.MastodonToken != ""), on(a.cfg.MattermostHook != ""), on(a.cfg.NtfyTopic != ""), on(a.cfg.KumaPushURL != ""))
+	if len(problems) > 0 {
+		fmt.Fprintln(a.stdout, "problems:")
+		for _, p := range problems {
+			fmt.Fprintln(a.stdout, "  "+p)
+		}
+		return 1
+	}
+	fmt.Fprintln(a.stdout, "ok")
+	return 0
+}

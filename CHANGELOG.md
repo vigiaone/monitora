@@ -3,9 +3,35 @@
 All notable changes to vigia (the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
-## Unreleased
+## 2.0.0 — 2026-12-15
 
-- Code clean-up so shellcheck passes; no change in behavior.
+vigia is now a Go program (the Bash script stays in the repository until the switch). It reads
+the same `hosts.list`, `profiles.d/` and `watch.env` and sends the same messages; what changes:
+
+- **One binary**, `vigia run | report | ack | unack | acks | import | config | version`, with
+  `--dir` pointing at the directory that held `watch.sh`'s files.
+- **State in SQLite** (`state.db`) instead of one file per key; `vigia import` reads the old
+  `state/` and `acks/`. Keys that stop being measured (a removed mount or host) are forgotten
+  after `VIGIA_GC_RUNS` runs (72); a host that is down keeps its keys.
+- **Site checks are configuration**: `checks.toml` declares unit, port, http, dig and cert
+  checks with their own messages, instead of `checks.d/*.sh` files.
+- **Native SSH**: one connection per host for the whole run, jump hosts shared, and
+  `known_hosts` enforced (never learned). Hosts are measured in parallel (`VIGIA_PARALLEL`, 8),
+  the guests of a Proxmox node one at a time, with the same `flock` + `/etc/pve` guard on the
+  node. A full sweep of 53 targets takes about a minute instead of 3.5.
+- **Notifications**: a long digest becomes a Mastodon thread instead of being cut at 490
+  characters; every request checks the status, verifies TLS and retries. ntfy keeps one
+  message per event with the same priorities, and takes an optional `NTFY_TOKEN`.
+- **Heartbeat**: optional Uptime Kuma push after every run (`VIGIA_KUMA_PUSH_URL`), `down` when a
+  notification failed.
+- **Both languages**: `VIGIA_LANG=en` (default) or `pt`, which keeps bolha-watch's texts byte
+  for byte; `WATCH_LABEL` names the digest.
+- `watch.env` is read without a shell: plain `KEY=value` only.
+- The ntfy transport lives in vigia behind a small interface until goweb `notify` gets one.
+- It also carries what the deployed Bash copy had grown beyond 1.0.0: `vm:` targets through
+  `qm guest exec`, the guard against a stuck `/etc/pve`, ntfy, and the per-site checks.
+- The old `checks.d/40-xmpp.sh` is not ported: its host left the inventory long ago.
+- The Bash script passes shellcheck (clean-up only).
 
 ## 1.0.0 — 2026-11-09
 

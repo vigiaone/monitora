@@ -1,0 +1,20 @@
+Title: irc: irc cert
+Priority: default
+Tags: white_check_mark
+cert do ircd vence em 60 dias
+
+Title: pve-1: disk /mnt/backup
+Priority: urgent
+Tags: rotating_light
+96% usado (limite 85%) — livre 37.2GiB
+
+Title: db-1: mem ram
+Priority: high
+Tags: warning
+(ainda) 93% usada (limite 90% por 900s) — 1.1GiB livre
+
+Title: ns2: reach ssh
+Priority: urgent
+Tags: rotating_light
+SSH não respondeu (10s)
+

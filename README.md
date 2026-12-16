@@ -1,216 +1,261 @@
-# watch
+# vigia
 
-A **minimalist** proactive fleet watcher. One bash script that, on a cron (every ~20 min),
-sweeps an inventory of hosts and **only nudges you when something crosses a threshold** — full
-disk, saturated memory, high load. No Grafana, no Prometheus, no Alertmanager: the alert arrives
-as a **Mastodon DM** and/or a **Mattermost** message. You see it, you fix it.
+A **minimalist** proactive fleet watcher. One static binary that, on a timer (every ~20 min),
+sweeps an inventory of hosts and **only nudges you when something crosses a threshold**: a full
+disk, saturated memory, high load, a dead service, an expiring certificate. No Grafana, no
+Prometheus, no Alertmanager: the alert arrives as a **Mastodon DM**, a **Mattermost** message
+and/or an **ntfy** push. You see it, you fix it.
 
-> Philosophy: objective and pragmatic. A solo operator doesn't need an observability stack —
+> Philosophy: objective and pragmatic. A solo operator doesn't need an observability stack;
 > they need a reliable nudge when (and **only** when) something is worth a look.
 
-Works on any infrastructure you can reach over SSH (plus local checks and Proxmox LXC). Nothing to
-install on the hosts — just SSH access from wherever the runner lives.
+Works on any infrastructure you can reach over SSH, plus local checks and Proxmox guests (LXC
+through `pct exec`, VMs through `qm guest exec`). Nothing to install on the hosts.
+
+vigia 2.x is the Go port of the original Bash script (1.x, still in the repository as
+`watch.sh` until the switch). It reads the same `hosts.list`, `profiles.d/` and `watch.env`, keeps
+the same state machine, and sends the same messages.
 
 ## Contents
 
-- [What it checks (today)](#what-it-checks-today)
-- [Anti-noise (what makes it usable)](#anti-noise-what-makes-it-usable)
-- [Run modes](#run-modes)
+- [What it checks](#what-it-checks)
+- [Anti-noise](#anti-noise)
+- [Commands](#commands)
 - [ACK / silence](#ack--silence)
-- [Profiles (per-host thresholds)](#profiles-per-host-thresholds)
-- [Target types (column 1 of the inventory)](#target-types-column-1-of-the-inventory)
-- [Architecture](#architecture)
-- [Writing a new check (the point of `checks.d/`)](#writing-a-new-check-the-point-of-checksd)
-- [Deploy](#deploy)
+- [Inventory and profiles](#inventory-and-profiles)
+- [Declared checks (`checks.toml`)](#declared-checks-checkstoml)
+- [Remote execution](#remote-execution)
+- [Notifications](#notifications)
 - [Configuration (`watch.env`)](#configuration-watchenv)
-- [Known limitations](#known-limitations)
+- [Deploy](#deploy)
+- [Moving from the bash version](#moving-from-the-bash-version)
 - [Testing and security](#testing-and-security)
 - [License](#license)
 
-## What it checks (today)
+## What it checks
+
+Built in, on every host:
 
 | Check | Alerts when | Detail |
 |-------|-------------|--------|
-| `reach` | host doesn't answer SSH | runs first; if it's down, sets `SKIP_HOST` and the rest skip that host |
-| `disk`  | usage ≥ `DISK_PCT` (85%) on any real mount | per mount; ignores tmpfs/overlay/etc |
+| `reach` | host doesn't answer | runs first; when it fails, the other checks skip the host |
+| `disk`  | usage ≥ `DISK_PCT` (85%) on a real mount | per mount; ignores tmpfs, overlay and other pseudo filesystems |
 | `inode` | inode usage ≥ `DISK_INODE_PCT` (85%) | a "full" disk is sometimes inodes |
-| `mem`   | usage ≥ `MEM_PCT` (90%) **sustained** for `MEM_MIN_DURATION` (15 min) | hysteresis via state |
-| `load`  | `load15` > `nproc` × `LOAD_FACTOR` | uses the **15-min** average from `/proc/loadavg` ("sustained" comes for free) |
+| `mem`   | usage ≥ `MEM_PCT` (90%) **for** `MEM_MIN_DURATION` (15 min) | (MemTotal − MemAvailable) / MemTotal |
+| `load`  | `load15` > `nproc` × `LOAD_FACTOR` | the 15-min average is "sustained" already |
 
-Thresholds are per-host via **profiles** (col 3 of the inventory → `profiles.d/<name>.conf`), and
-individual alerts can be silenced with an **ack** (see below).
+Declared per site in `checks.toml` (see below): systemd units, listening ports, HTTP endpoints,
+validating resolvers (dig) and certificate expiry.
 
-## Anti-noise (what makes it usable)
+## Anti-noise
 
-The central `report()` is a state machine per `host+check+subject`, so it:
+A state machine per `host + check + subject` (OK → PENDING → ALERTING):
 
-- **Notifies only on the transition** OK→ALERT (not every run — otherwise a disk sitting at 87% would be 72 messages/day).
-- **Reminds** you of a still-active alert only every `RENOTIFY` (6h).
-- **Sends a recovery** (✅) when it's back to normal — so you know you can stop watching.
-- **Hysteresis** (`mem`): only alerts if the condition persists for the minimum duration.
+- **Notifies only on the transition** to ALERTING, not on every run.
+- **Holds** (`min_duration`): PENDING until the condition lasted long enough; if it clears
+  first, nothing is sent.
+- **Reminds** of a still-active alert every `RENOTIFY` (6 h).
+- **Sends a recovery** (✅) when it is back to normal.
+- **Forgets** state keys that stopped being measured (a removed mount, a removed host) after
+  `VIGIA_GC_RUNS` runs (72 ≈ one day at 20 min). Keys of a host that is down, or of a check that
+  could not run, are kept.
 
-## Run modes
+## Commands
 
 ```sh
-bash watch.sh                 # cron mode: runs the state machine and NOTIFIES the channels
-bash watch.sh --dry-run       # runs everything but sends nothing; prints the digest it would send
-bash watch.sh --no-notify     # DASHBOARD: sweep and print a table; does NOT notify or touch state
-bash watch.sh --claude-fmt    # compact output (STATE|...|  and SUMMARY|...) for parsing
-
-# silence / acknowledge alerts (only mutes the channels; the alert stays in the report):
-bash watch.sh ack   <label> <check> <subject> [mute|daily|weekly|<sec>] [<Nd|Nh|Nm>]
-bash watch.sh unack <label> <check> <subject>
-bash watch.sh acks            # list active acks
+vigia run                  # one sweep: state machine + notifications (the timer runs this)
+vigia run --dry-run        # the same, but prints the digest instead of sending it
+vigia report               # read-only table of the whole fleet: no state, no lock, no messages
+vigia ack <label> <check> <subject> [mute|daily|weekly|hourly|<sec>] [<Nd|Nh|Nm|Ns>]
+vigia unack <label> <check> <subject>
+vigia acks                 # list the acks
+vigia import               # import the bash version's state/ and acks/
+vigia config               # validate every input file (prints no secret)
+vigia version
 ```
 
-`--no-notify` is read-only w.r.t. state: you can run it from your laptop (which already reaches the
-fleet via `~/.ssh/config`) any time without interfering with the cron's dedup on the runner host.
+Every command takes `--dir DIR` (default `$VIGIA_DIR`, else the current directory): the directory
+with `hosts.list`, `profiles.d/`, `checks.toml`, `watch.env` and `state.db`.
+
+`run` takes a single-instance lock (`DIR/.lock`, the same file the bash version used) and does
+nothing inside the quiet window (`QUIET_START`–`QUIET_END`). `--dry-run` still updates
+`state.db`, as the bash `--dry-run` did: run it against a copy when comparing. `report` is
+read-only: run it from anywhere, any time.
 
 ```
-$ bash watch.sh --no-notify
-HOST       CHECK  SUBJECT    STATUS  INFO
--------------------------------------------------
-web-1      disk   /          OK      30% used
-db-1       disk   /          OK      79% used
+$ vigia report
+HOST    CHECK  SUBJECT  STATUS  ACK       INFO
+-----------------------------------------------
+db-1    disk   /opt     ALERT   ACK:mute  88% used (limit 85%) — free 9.0GiB
+
+web-1   reach  ssh      OK                ssh ok
+web-1   disk   /        OK                31% used
 ...
-20 lines — 20 OK, 0 ALERT  (2026-08-02 19:19:19)
+40 lines — 39 OK, 1 ALERT (1 in ACK)  (2026-12-15 10:00:00)
 ```
 
 ## ACK / silence
 
-When you **already know** about an alert (e.g. a disk near full while you wait for a new server),
-silence it without removing anything from the radar. **ACK only mutes the channels** — the alert
-stays in `--no-notify`, in yellow, tagged `ACK:...`. An ack is a per-alert renotify override, with
-an optional expiry:
+When you **already know** about an alert, silence it without taking it off the radar. An ack only
+mutes the channels: the alert stays in `report`, tagged `ACK:...`.
 
 ```sh
-watch.sh ack proxmox-1 disk /var/lib/vz mute        # full silence
-watch.sh ack proxmox-1 disk /var/lib/vz daily       # remind once/day instead of every 6h
-watch.sh ack proxmox-1 disk /var/lib/vz daily 30d   # ...and the ack expires in 30 days
-watch.sh unack proxmox-1 disk /var/lib/vz
-watch.sh acks
+vigia ack proxmox-1 disk /var/lib/vz mute        # full silence
+vigia ack proxmox-1 disk /var/lib/vz daily       # remind once a day instead of every 6 h
+vigia ack proxmox-1 disk /var/lib/vz daily 30d   # ...and the ack expires in 30 days
+vigia unack proxmox-1 disk /var/lib/vz
+vigia acks
 ```
 
-Modes: `mute` (never notifies) · `daily`/`weekly`/`hourly` · `<seconds>`. The ack **clears itself**
-when the alert recovers (the next break is news again) or when it expires.
+An acked alert does not send its first message; `mute` also swallows the recovery. The ack
+**clears itself** when the alert recovers (the next break is news again) or when it expires.
 
-## Profiles (per-host thresholds)
+## Inventory and profiles
 
-**Col 3** of the inventory names a profile (a file in `profiles.d/<name>.conf` that overrides the
-tunables). Precedence: defaults (`lib/common.sh`) < `watch.env` (global) < profile (per-host).
+`hosts.list`: one host per line, `alias [label] [profile]`; `#` comments.
+
+- `local`: the runner itself (its label is `hostname -s` unless given).
+- `<ssh-alias>`: resolved from `~/.ssh/config` (direct, or through a `ProxyJump`).
+- `lxc:<node>:<vmid>`: an LXC container, through `pct exec` on the Proxmox node (no sshd or key
+  inside the container).
+- `vm:<node>:<vmid>`: a VM, through `qm guest exec` (needs the qemu guest agent).
+
+Column 3 names a profile, `profiles.d/<name>.conf`, which overrides thresholds for that host.
+Precedence: defaults < environment < `watch.env` < profile. A profile may only set the
+thresholds: `DISK_PCT DISK_INODE_PCT MEM_PCT MEM_MIN_DURATION LOAD_FACTOR REACH_MIN_DURATION RENOTIFY`.
 
 ```sh
 # hosts.list
-db-1        proxmox-1                     # no col 3 = default
-edge-1      edge           small-box      # 2 vCPU, bursty load → LOAD_FACTOR=2.0
+db-1           db-1                       # no column 3 = default
+lxc:pve1:166   chat        lxc-host-load  # LXC without lxcfs loadavg: sees the node's load
 ```
 ```sh
-# profiles.d/small-box.conf
-LOAD_FACTOR=2.0
+# profiles.d/lxc-host-load.conf
+LOAD_FACTOR=40
 ```
 
-## Target types (column 1 of the inventory)
+## Declared checks (`checks.toml`)
 
-- `local` — the runner host itself, no ssh
-- `<ssh-alias>` — resolved from the runner's `~/.ssh/config`; can be a direct connection (public
-  endpoint) **or via `ProxyJump`** to an internal IP (a central runner reaches internal guests by
-  hopping through their public Proxmox host). An internal-IP collision (e.g. two boxes on the same
-  `.124`) is solved with a `HostKeyAlias` per block.
-- `lxc:<node>:<vmid>` — an LXC container inspected via **`pct exec`** on the Proxmox node (the host
-  is already root and sees the container). **No sshd/key inside the container**; `lxcfs`
-  virtualizes `/proc`, so disk/mem/load are per-container. `run_on` wraps the command in base64.
+Site-specific checks are configuration, not code. Copy
+[`checks.toml.example`](checks.toml.example) to `checks.toml` (gitignored: it names your hosts
+and URLs). Each `[[check]]` has a `name` (the CHECK column), a `type`, the `hosts` it runs on
+(label or alias, `local`, `*`) and optional `ok`/`bad` message templates:
 
-## Architecture
+| type | measures | on |
+|------|----------|----|
+| `unit` | `systemctl is-active` per unit | the host |
+| `port` | a TCP port in `ss -ltn` | the host |
+| `cert` | days until a PEM file expires (`file`), or a TLS endpoint's (`connect`) | the host / the runner |
+| `dig` | NOERROR **and** the AD flag from a resolver (`server`, `port`, `query`) | the host |
+| `http` | status and/or body text of a URL (TLS verified, no redirects) | the runner |
 
-```
-watch.sh            orchestrator: inventory → per host (profile) → each check → dedup/state → send
-lib/common.sh       run_on (ssh|local), state machine report()+ack, profiles, channels, table
-watch.env           secrets + global overrides (chmod 600, NOT versioned)  ← from watch.env.example
-hosts.list          inventory: alias label [profile] (NOT versioned)       ← from hosts.list.example
-checks.d/*.sh       drop-in plugins (00-reach runs first)
-profiles.d/*.conf   per-host thresholds (versioned)
-acks/               one file per silenced alert (NOT versioned)
-state/              one file per host+check+subject (dedup state)
-```
+Checks run after the built-ins, in file order.
 
-**Central runner**: run it somewhere **outside** the infra it watches (so it doesn't go down with
-it) — e.g. a small external VM or the box that already hosts your status page. One cron, one
-credential, one inventory. It reaches the fleet over SSH.
+## Remote execution
 
-## Writing a new check (the point of `checks.d/`)
+- **Native SSH** (`golang.org/x/crypto/ssh`): one connection per host for the whole run, reused
+  by all its checks; a jump host is dialled once and shared. From `~/.ssh/config` it reads
+  `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump` (one hop), `HostKeyAlias` and
+  `AddressFamily`; `ProxyCommand`, `Match` and `Include` are refused rather than ignored.
+  `SSH_TIMEOUT` is the connect timeout for every host, `RUN_TIMEOUT` the ceiling per command.
+- **Host keys are enforced**: `~/.ssh/known_hosts` is read, never written. An unknown or changed
+  key fails the connection (vigia does not do `accept-new`; connect once with `ssh` to add a
+  host). Entries with key types x/crypto cannot read (for instance `ssh-mldsa44-ed25519`) are
+  skipped; a host known *only* by such a key cannot be verified.
+- **Proxmox guests** keep the bash guard on the node: one `flock` per command on
+  `/run/bolha-watch/pve.lock`, a short probe of the guest's config in `/etc/pve`, and a
+  `timeout` on `pct`/`qm`. When the guard reports the node stuck (exit 75) or a command times
+  out, the node is marked for the rest of the run: its other guests are not tried, and their
+  `reach` says the node's `/etc/pve` is stuck.
+- **Parallelism**: `VIGIA_PARALLEL` hosts at a time (8); the guests of one node always run one
+  at a time (so the run never waits on its own lock). Output order never depends on timing.
 
-A plugin is dumb: it just discovers the current value and calls `report` saying `BAD` or `OK`. All
-the dedup/hysteresis/notification belongs to the orchestrator. Contract:
+## Notifications
 
-```sh
-# checks.d/40-foo.sh
-check_run_foo() {
-  # CUR_HOST = ssh alias (or 'local');  CUR_LABEL = host label
-  local value
-  value=$(run_on "$CUR_HOST" 'remote-command') || { log "warn: foo failed on $CUR_LABEL"; return; }
+- **Digest** to Mattermost (one message) and Mastodon (a DM to `MASTODON_TARGET`; a long digest
+  becomes a thread of posts of at most `MASTODON_MAX_CHARS`, never truncated).
+- **ntfy**: one message per event; urgent for a host down, a service or port, or a disk/inode at
+  95% or more; high for load, memory and disks below 95%; recoveries at default priority.
+- Every request checks the HTTP status, verifies TLS and retries (ntfy and Kuma once; Mastodon
+  and Mattermost with goweb `notify`'s rules). A channel that fails does not stop the others,
+  and `run` exits 1.
+- **Heartbeat**: with `VIGIA_KUMA_PUSH_URL`, every run (and every skipped run in the quiet window)
+  pings an Uptime Kuma push monitor, `down` when a notification failed. Set the monitor's
+  interval above the timer's period.
 
-  # report <check> <subject> <BAD|OK> <msg> <detail> [min_duration_sec]
-  if [ bad-condition ]; then
-    report "foo" "some-subject" "BAD" "problem description" "optional detail" 0
-  else
-    report "foo" "some-subject" "OK"  "current state" "" 0
-  fi
-}
-register_check check_run_foo    # <- register the plugin
-```
+## Configuration (`watch.env`)
 
-Ideas for future `checks.d/`: `dns` (resolution/zone serial), `ntp` (offset), `ssh` (port alive),
-`http` (vhost status), `cert` (days to expiry).
+Plain `KEY=value` lines (read without a shell; anything that needs expansion is refused). See
+[`watch.env.example`](watch.env.example).
+
+| Var | Default | Description |
+|-----|---------|-------------|
+| `MASTODON_URL`, `MASTODON_TOKEN`, `MASTODON_TARGET` | — | Mastodon DM channel (off when the token is empty) |
+| `MASTODON_MAX_CHARS` | `500` | post size for the thread |
+| `MATTERMOST_WEBHOOK` | — | incoming webhook, https (off when empty) |
+| `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | — | ntfy channel (off when the topic is empty) |
+| `DISK_PCT` / `DISK_INODE_PCT` | `85` | disk / inode threshold |
+| `MEM_PCT` / `MEM_MIN_DURATION` | `90` / `900` | memory threshold / hold (s) |
+| `LOAD_FACTOR` | `1.0` | factor over `nproc` |
+| `REACH_MIN_DURATION` | `0` | hold before a host down alerts (s) |
+| `RENOTIFY` | `21600` | reminder interval (s) |
+| `QUIET_START` / `QUIET_END` | — | `HH:MM` window in which `run` does nothing |
+| `SSH_TIMEOUT` / `RUN_TIMEOUT` | `10` / `90` | connect timeout / per-command ceiling (s) |
+| `PVE_PROBE_TIMEOUT` / `PVE_EXEC_TIMEOUT` / `PVE_LOCK_WAIT` | `5` / `60` / `20` | Proxmox guard (s) |
+| `VIGIA_LANG` | `en` | `en` or `pt`, for alerts, report and log |
+| `WATCH_LABEL` | `vigia` | name in the digest header |
+| `VIGIA_PARALLEL` | `8` | hosts measured at once |
+| `VIGIA_GC_RUNS` | `72` | forget keys not seen for N runs (`0` = never) |
+| `VIGIA_KUMA_PUSH_URL` | — | heartbeat after each run |
+| `WATCH_HOSTS`, `VIGIA_CHECKS`, `VIGIA_DB`, `VIGIA_LOG` | `DIR/…` | file locations (`VIGIA_LOG=-` = stderr only) |
+| `VIGIA_SSH_CONFIG`, `VIGIA_KNOWN_HOSTS` | `~/.ssh/…` | ssh files |
 
 ## Deploy
 
 ```sh
-# on the runner host (or wherever it will run)
-git clone https://gitlab.gutocarvalho.net/open/gcn/vigia.git ~/watch
-cd ~/watch
-cp watch.env.example watch.env && chmod 600 watch.env   # fill in Mastodon token + webhook
-cp hosts.list.example hosts.list                        # fill in the inventory
-bash watch.sh --dry-run                                 # sanity check
-crontab -e   # */20 * * * * /usr/bin/bash /home/USER/watch/watch.sh >/dev/null 2>&1
+# on the runner (outside the infrastructure it watches)
+install -m 0755 vigia-X.Y.Z-BUILD-linux-amd64 ~/bin/vigia     # the CI artifact
+mkdir -p ~/vigia && cd ~/vigia
+cp watch.env.example watch.env && chmod 600 watch.env         # channels
+cp hosts.list.example hosts.list                              # inventory
+cp checks.toml.example checks.toml                            # optional
+vigia config --dir ~/vigia && vigia report --dir ~/vigia
+crontab -e   # */20 * * * * $HOME/bin/vigia run --dir $HOME/vigia >/dev/null 2>&1
 ```
 
-## Configuration (`watch.env`)
+The log goes to `DIR/watch.log`.
 
-| Var | Default | Description |
-|-----|---------|-------------|
-| `MASTODON_URL` | — | instance base URL (leave empty to skip Mastodon) |
-| `MASTODON_TARGET` | — | local handle that receives the DM |
-| `MASTODON_TOKEN` | — | access token of the sender bot |
-| `MATTERMOST_WEBHOOK` | — | incoming-webhook URL (leave empty to skip Mattermost) |
-| `DISK_PCT` / `DISK_INODE_PCT` | `85` | disk / inode threshold |
-| `MEM_PCT` / `MEM_MIN_DURATION` | `90` / `900` | mem threshold / minimum duration (sec) |
-| `LOAD_FACTOR` | `1.0` | factor over `nproc` |
-| `RENOTIFY` | `21600` | re-reminder interval (sec) |
+## Moving from the bash version
 
-At least one channel (Mastodon or Mattermost) should be configured; the other is skipped if empty.
-Adding a channel is a small function in `lib/common.sh` (see `send_mattermost`/`send_mastodon`).
+Same directory, same files. Never run both in notifying mode.
 
-## Known limitations
+```sh
+cd ~/watch                                      # the bash version's directory
+cp checks.toml.example checks.toml              # declare what checks.d/4x-*.sh did
+vigia config --dir .                            # every file reads cleanly
+vigia import --dir .                            # state/ and acks/ → state.db (they stay as they were)
+vigia run --dir . --dry-run                     # against a copy, to see the digest
+crontab -e                                      # swap watch.sh for: vigia run --dir ...
+```
 
-- **The alert depends on Mastodon/Mattermost being up** and on the network. If the host running
-  your Mastodon fills its disk, the very alert that would warn you might not go out — that's why
-  there are **two channels** (ideally on separate infra). A dead-man's-switch (heartbeat) is a TODO.
-- **Run under `bash`** (bashisms break in zsh). `local` checks assume Linux (`/proc`, `df -T`, `nproc`).
+To keep the old texts, set `VIGIA_LANG=pt` and `WATCH_LABEL=<old name>` in `watch.env`.
 
 ## Testing and security
 
-GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)) runs on every push and merge request; the shared
-security stage (from `open/gcn/ci-templates`) runs on `main` and on merge requests.
+```sh
+gofmt -l . && go vet ./... && go test ./...
+```
 
-- Blocking: `syntax` (`bash -n` on every script), `changelog` (every version has its
-  `CHANGELOG.md` entry), `gitleaks` (secrets committed to the repository) and `trivy` (critical
-  vulnerabilities with a fix, secrets and misconfigurations).
-- Informative (reported, not blocking): `shellcheck`, `semgrep`, `yamllint` and `poutine`
-  (security of the CI pipeline itself).
+The state machine is checked against the bash `report()` itself: `internal/sweep/testdata/oracle.sh`
+drives `lib/common.sh` through the scenarios in `oracle.txt`, and the Go machine must print the
+same (`oracle.golden`; CI also runs bash live). Digest and ntfy texts, the report table, the
+Proxmox guard command and the SSH client (against an in-process server, ProxyJump included) have
+tests too.
 
-The checks need real hosts, so CI does not run them; try a change with `--no-notify` and
-`--dry-run` first. Changing the code, by hand or with a coding agent? Read
-[AGENTS.md](AGENTS.md) first.
+CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)): the shared security stage from `open/gcn/ci-templates`
+(betterleaks, govulncheck and trivy block; the rest informs), then vet, gofmt, the tests and
+govulncheck. Changing the code, by hand or with a coding agent? Read [AGENTS.md](AGENTS.md)
+first.
 
 Found a vulnerability? Please write to contato@gutocarvalho.net instead of opening a public issue.
 

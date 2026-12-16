@@ -1,0 +1,49 @@
+reset
+t=1000 BAD -> ALERTING|1000|1000 ev=NEW:web-1 [disk//var/lib] 91% used — free 1.0GiB ack=0
+t=2000 BAD -> ALERTING|1000|1000 ev=- ack=0
+t=22600 BAD -> ALERTING|1000|22600 ev=RENOTIFY:web-1 [disk//var/lib] 91% used — free 1.0GiB ack=0
+t=22700 OK -> OK|0|0 ev=RECOVERY:web-1 [disk//var/lib] 91% used ack=0
+t=22800 OK -> OK|0|0 ev=- ack=0
+reset
+t=1000 BAD -> PENDING|1000|0 ev=- ack=0
+t=1500 BAD -> PENDING|1000|0 ev=- ack=0
+t=1600 OK -> OK|0|0 ev=- ack=0
+t=2000 BAD -> PENDING|2000|0 ev=- ack=0
+t=2900 BAD -> ALERTING|2000|2900 ev=NEW:web-2 [disk//var/lib] 91% used — free 1.0GiB ack=0
+t=3000 BAD -> ALERTING|2000|2900 ev=- ack=0
+t=4000 OK -> OK|0|0 ev=RECOVERY:web-2 [disk//var/lib] 91% used ack=0
+reset
+ack mute 0
+t=1000 BAD -> ALERTING|1000|1000 ev=- ack=1
+t=99999 BAD -> ALERTING|1000|1000 ev=- ack=1
+t=100000 OK -> OK|0|0 ev=- ack=0
+t=100100 BAD -> ALERTING|100100|100100 ev=NEW:web-3 [disk//var/lib] 91% used — free 1.0GiB ack=0
+reset
+ack 3600 0
+t=1000 BAD -> ALERTING|1000|1000 ev=- ack=1
+t=4000 BAD -> ALERTING|1000|1000 ev=- ack=1
+t=4600 BAD -> ALERTING|1000|4600 ev=RENOTIFY:web-4 [disk//var/lib] 91% used — free 1.0GiB ack=1
+t=8200 BAD -> ALERTING|1000|8200 ev=RENOTIFY:web-4 [disk//var/lib] 91% used — free 1.0GiB ack=1
+t=8300 OK -> OK|0|0 ev=RECOVERY:web-4 [disk//var/lib] 91% used ack=0
+reset
+ack mute 5000
+t=1000 BAD -> ALERTING|1000|1000 ev=- ack=1
+t=6000 BAD -> ALERTING|1000|6000 ev=RENOTIFY:web-5 [disk//var/lib] 91% used — free 1.0GiB ack=0
+t=6100 OK -> OK|0|0 ev=RECOVERY:web-5 [disk//var/lib] 91% used ack=0
+reset
+t=1000 BAD -> PENDING|1000|0 ev=- ack=0
+ack mute 0
+t=1100 OK -> OK|0|0 ev=- ack=1
+t=1200 BAD -> ALERTING|1200|1200 ev=- ack=1
+t=1300 OK -> OK|0|0 ev=- ack=0
+reset
+ack mute 500
+t=1000 OK -> OK|0|0 ev=- ack=1
+t=1100 BAD -> ALERTING|1100|1100 ev=NEW:web-7 [disk//var/lib] 91% used — free 1.0GiB ack=0
+reset
+t=1000 BAD -> ALERTING|1000|1000 ev=NEW:web-8 [disk//var/lib] 91% used — free 1.0GiB ack=0
+ack 30 2000
+t=1050 BAD -> ALERTING|1000|1050 ev=RENOTIFY:web-8 [disk//var/lib] 91% used — free 1.0GiB ack=1
+t=1070 BAD -> ALERTING|1000|1050 ev=- ack=1
+t=2500 BAD -> ALERTING|1000|2500 ev=RENOTIFY:web-8 [disk//var/lib] 91% used — free 1.0GiB ack=0
+t=2600 OK -> OK|0|0 ev=RECOVERY:web-8 [disk//var/lib] 91% used ack=0

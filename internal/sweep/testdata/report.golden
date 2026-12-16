@@ -1,0 +1,11 @@
+HOST   CHECK  SUBJECT   STATUS  ACK       INFO
+--------------------------------------------------
+web-1  disk   /         ALERTA            91% usado (limite 85%) — livre 1.0GiB
+
+db-1   disk   /var/lib  ALERTA  ACK:mute  88% usado (limite 85%) — livre 9.0GiB
+
+web-1  reach  ssh       OK                ssh ok
+
+db-1   load   load15    OK                load15 0.10 (4 cpus)
+
+4 linhas — 2 OK, 2 ALERTA (1 em ACK)  (2026-12-15 10:00:00)

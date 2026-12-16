@@ -4,6 +4,17 @@ state/
 acks/
 *.log
 .lock
+state.db
+state.db-*
+*.db
+
+# site-specific checks (host names, URLs): only the example is versioned
+checks.toml
+!checks.toml.example
+
+# built binary
+/vigia
+/dist/
 
 # local / temporary inventories
 *.list

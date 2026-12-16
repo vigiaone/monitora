@@ -1,0 +1,5 @@
+🚨 vigia — 2026-12-15 16:29:16
+🔴 pve-1 [disk//mnt/backup] 96% usado (limite 85%) — livre 37.2GiB
+🔴 ns2 [reach/ssh] SSH não respondeu (10s)
+🔁 (still) db-1 [mem/ram] 93% usada (limite 90% por 900s) — 1.1GiB livre
+✅ (ok) irc [irc/cert] cert do ircd vence em 60 dias
