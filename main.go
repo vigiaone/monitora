@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/alert"
@@ -38,6 +39,8 @@ const usage = `usage: vigia <command> [--dir DIR] [options]
   acks                             list the acks
   import [--state DIR] [--acks DIR]  import the bash version's state/ and acks/ (default: DIR/state, DIR/acks)
   config                           validate watch.env, profiles, checks.toml, hosts.list and the ssh config
+  serve [--healthcheck]            the read-only API on $VIGIA_LISTEN (default :8080), tokens only
+  token add <name> [--days N] | list | revoke <id>   the API's tokens ($VIGIA_TOKENS, default DIR/tokens.json)
   version
 
 DIR (default $VIGIA_DIR, else the current directory) holds hosts.list, profiles.d/,
@@ -65,6 +68,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	claude := fs.Bool("claude-fmt", false, "run: print STATE|... and SUMMARY|... lines")
 	stateDir := fs.String("state", "", "import: the bash state/ directory")
 	ackDir := fs.String("acks", "", "import: the bash acks/ directory")
+	healthcheck := fs.Bool("healthcheck", false, "serve: exit 0 if the API answers (for the container)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -104,6 +108,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return app.importBash(*stateDir, *ackDir)
 	case "config":
 		return app.checkConfig()
+	case "serve":
+		return app.serve(*healthcheck)
+	case "token":
+		if err := auth.RunTokenCLI(app.tokens(), fs.Args(), stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	}
 	fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usage)
 	return 2
@@ -180,6 +192,7 @@ func (a *app) sweep(report, dry, claude bool) int {
 		if !dry && a.cfg.InQuietWindow(start) {
 			a.log("%s", a.lang.T("log.quiet", a.cfg.QuietFrom, a.cfg.QuietTo))
 			a.heartbeat("up", "quiet window", start)
+			a.recordRun(state.LastRun{Status: "quiet"}, start)
 			return 0
 		}
 	}
@@ -280,8 +293,31 @@ func (a *app) sweep(report, dry, claude bool) int {
 			status, msg = "down", "notification failed"
 		}
 		a.heartbeat(status, msg, start)
+		lr := state.LastRun{Status: "ok", Hosts: len(hosts), Checks: len(cks), Events: len(res.Events)}
+		if code != 0 {
+			lr.Status = "notify_failed"
+		}
+		a.recordRun(lr, start)
 	}
 	return code
+}
+
+// recordRun writes what this run did for the API's health (`vigia serve`). A failure is only
+// logged: it must never fail the run.
+func (a *app) recordRun(lr state.LastRun, start time.Time) {
+	st, err := state.Open(a.cfg.DB, false)
+	if err != nil {
+		a.log("last run: %v", err)
+		return
+	}
+	defer st.Close()
+	lr.At, lr.DurationMS = start.Unix(), time.Since(start).Milliseconds()
+	if lr.Run, err = st.CurrentRun(); err == nil {
+		err = st.SetLastRun(lr)
+	}
+	if err != nil {
+		a.log("last run: %v", err)
+	}
 }
 
 func (a *app) send(ctx context.Context, evs []alert.Event) error {

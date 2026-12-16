@@ -1,0 +1,220 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
+
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+)
+
+// apiWorld: a vigia directory with an inventory, a declared check carrying a secret in its
+// URL, a stored state and one ack; and the API on top of it.
+func apiWorld(t *testing.T) (*httptest.Server, *server, string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("hosts.list", "local status\nweb-1 web\ndb-1 db\n")
+	write("checks.toml", `[[check]]
+name = "site"
+type = "http"
+hosts = ["local"]
+url = "https://user:pass@site.example/health?token=SECRET"
+`)
+	cfg, err := config.Load(dir, []string{"VIGIA_LANG=en"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := state.Open(cfg.DB, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	put := func(label, check, subject, s string, since int64) {
+		if err := st.Put(state.Key(label, check, subject), label, check, subject, state.Entry{State: s, Since: since, LastNotify: since}, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("status", "reach", "ssh", state.OK, 0)
+	put("web", "disk", "/", state.Alerting, now-3600)
+	put("web", "mem", "ram", state.Pending, now-60)
+	put("db", "load", "load15", state.Alerting, now-7200)
+	if err := st.PutAck(state.Ack{Key: state.Key("db", "load", "load15"), Renotify: "mute", Label: "db", Check: "load", Subject: "load15", Created: "2026-12-16 01:00"}); err != nil {
+		t.Fatal(err)
+	}
+	// an expired ack: left out, and never deleted by a read
+	if err := st.PutAck(state.Ack{Key: state.Key("web", "mem", "ram"), Renotify: "3600", Until: now - 10, Label: "web", Check: "mem", Subject: "ram", Created: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.NextRun(); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetLastRun(state.LastRun{At: now - 120, Status: "ok", Hosts: 3, Checks: 5, Events: 1, Run: 1}); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	a := &app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}
+	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	ts := httptest.NewServer(s.handler())
+	t.Cleanup(ts.Close)
+	tok, _, err := s.tk.Create("cve-watch", "test", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ts, s, tok
+}
+
+func apiGet(t *testing.T, url, tok string) (int, map[string]any) {
+	t.Helper()
+	req, _ := http.NewRequest("GET", url, nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	var v map[string]any
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("%s: not JSON (%d): %s", url, resp.StatusCode, b)
+	}
+	return resp.StatusCode, v
+}
+
+// openapi.yaml lists exactly the routes served; everything but the document needs a token.
+func TestAPIContract(t *testing.T) {
+	ts, s, _ := apiWorld(t)
+	if d := api.CheckSpec(openapiDoc, s.routes(http.NewServeMux()).Routes()); len(d) > 0 {
+		t.Fatalf("openapi.yaml and the routes differ:\n%s", strings.Join(d, "\n"))
+	}
+	if code, v := apiGet(t, ts.URL+"/api/v1/openapi.json", ""); code != 200 || v["openapi"] != "3.1.0" {
+		t.Fatalf("openapi.json: %d", code)
+	}
+	for _, p := range []string{"hosts", "states", "problems", "checks", "acks", "health", "nothing"} {
+		if code, v := apiGet(t, ts.URL+"/api/v1/"+p, ""); code != 401 || v["error"] != "unauthorized" {
+			t.Errorf("%s without a token: %d %v", p, code, v)
+		}
+	}
+	if code, _ := apiGet(t, ts.URL+"/api/v1/hosts", "vigia_0000000000000000_bad"); code != 401 {
+		t.Errorf("bad token: %d", code)
+	}
+	resp, err := http.Get(ts.URL + "/healthz")
+	if err != nil || resp.StatusCode != 200 || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("healthz: %v %v", err, resp)
+	}
+}
+
+func TestAPIReads(t *testing.T) {
+	ts, s, tok := apiWorld(t)
+	code, v := apiGet(t, ts.URL+"/api/v1/hosts", tok)
+	hosts, _ := v["hosts"].([]any)
+	if code != 200 || len(hosts) != 3 {
+		t.Fatalf("hosts: %d %v", code, v)
+	}
+	if h := hosts[1].(map[string]any); h["label"] != "web" || h["status"] != "ALERTING" || h["problems"] != 2.0 {
+		t.Fatalf("web: %v", h)
+	}
+	if h := hosts[0].(map[string]any); h["status"] != "OK" || h["keys"] != 1.0 {
+		t.Fatalf("status host: %v", h)
+	}
+
+	_, v = apiGet(t, ts.URL+"/api/v1/problems", tok)
+	ps := v["problems"].([]any)
+	if v["alerting"] != 2.0 || v["pending"] != 1.0 || len(ps) != 3 {
+		t.Fatalf("problems: %v", v)
+	}
+	first := ps[0].(map[string]any)
+	if first["host"] != "db" || first["since"] == nil || first["ack"].(map[string]any)["mode"] != "mute" {
+		t.Fatalf("oldest alerting first, with its ack: %v", first)
+	}
+	if last := ps[2].(map[string]any); last["state"] != "PENDING" || last["ack"] != nil {
+		t.Fatalf("pending last, expired ack left out: %v", last)
+	}
+
+	if _, v = apiGet(t, ts.URL+"/api/v1/states?host=web&limit=1", tok); v["total"] != 2.0 || len(v["states"].([]any)) != 1 {
+		t.Fatalf("states filtered: %v", v)
+	}
+	if _, v = apiGet(t, ts.URL+"/api/v1/states?state=OK", tok); v["total"] != 1.0 ||
+		v["states"].([]any)[0].(map[string]any)["since"] != nil {
+		t.Fatalf("OK has no since: %v", v)
+	}
+
+	code, v = apiGet(t, ts.URL+"/api/v1/checks", tok)
+	body, _ := json.Marshal(v)
+	if code != 200 || strings.Contains(string(body), "SECRET") || strings.Contains(string(body), "pass") ||
+		!strings.Contains(string(body), `"url":"https://site.example/health"`) {
+		t.Fatalf("checks (the URL must be reduced): %s", body)
+	}
+	if n := len(v["checks"].([]any)); n != 5 { // reach, disk, mem, load + site
+		t.Fatalf("checks: %d", n)
+	}
+
+	_, v = apiGet(t, ts.URL+"/api/v1/acks", tok)
+	if acks := v["acks"].([]any); len(acks) != 1 || acks[0].(map[string]any)["host"] != "db" {
+		t.Fatalf("acks: %v", v)
+	}
+	// the expired ack is still in the store: the API never writes
+	st, _ := state.Open(s.app.cfg.DB, true)
+	all, _ := st.Acks()
+	st.Close()
+	if len(all) != 2 {
+		t.Fatalf("a read deleted an ack: %d left", len(all))
+	}
+
+	code, v = apiGet(t, ts.URL+"/api/v1/health", tok)
+	if code != 200 || v["status"] != "ok" || v["app"] != "vigia" {
+		t.Fatalf("health: %d %v", code, v)
+	}
+	s.now = func() time.Time { return time.Now().Add(time.Hour) }
+	if _, v = apiGet(t, ts.URL+"/api/v1/health", tok); v["status"] != "degraded" {
+		t.Fatalf("late run: %v", v)
+	}
+
+	for _, bad := range []string{"?state=BAD", "?limit=0", "?host=a%20b", "?check=" + strings.Repeat("x", 101)} {
+		if code, v := apiGet(t, ts.URL+"/api/v1/states"+bad, tok); code != 400 || v["error"] != "bad_parameter" {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+}
+
+// Before any run the API answers with empty lists and a degraded health, never an error.
+func TestAPIBeforeFirstRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("web-1\n"), 0o600)
+	cfg, err := config.Load(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}
+	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	ts := httptest.NewServer(s.handler())
+	defer ts.Close()
+	tok, _, _ := s.tk.Create("x", "test", 0)
+	if code, v := apiGet(t, ts.URL+"/api/v1/problems", tok); code != 200 || len(v["problems"].([]any)) != 0 {
+		t.Fatalf("problems: %d %v", code, v)
+	}
+	if code, v := apiGet(t, ts.URL+"/api/v1/health", tok); code != 200 || v["status"] != "degraded" {
+		t.Fatalf("health: %d %v", code, v)
+	}
+	if _, err := os.Stat(cfg.DB); err == nil {
+		t.Fatal("serve created the database")
+	}
+}

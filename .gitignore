@@ -25,3 +25,5 @@ trace.txt
 
 # OS junk
 .DS_Store
+tokens.json
+db/

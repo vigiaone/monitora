@@ -1,0 +1,10 @@
+*
+!go.mod
+!go.sum
+!VERSION
+!*.go
+!openapi.yaml
+!internal/
+*_test.go
+internal/**/*_test.go
+internal/**/testdata/

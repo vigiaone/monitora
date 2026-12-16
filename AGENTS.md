@@ -11,10 +11,11 @@ A Go fleet watcher run from a timer (every ~20 min) on a runner host. It reads a
 `qm guest exec`), keeps a state per host+check+subject in SQLite, and notifies (Mastodon DM,
 Mattermost, ntfy) only when a state changes, plus periodic reminders.
 
-The Bash version (`watch.sh`, `lib/common.sh`, `checks.d/`) stays until production switches;
-it is also the oracle for the state-machine test. Phase 2 (a `worker` on goweb `jobs`, a
-`serve` with the `/api/v1` API and a read-only panel) is not built yet: `sweep.Collect` and
-`sweep.Apply` are the seams it will call.
+`vigia serve` (2.1) is the read-only API under `/api/v1` (goweb's API standard): it reads the
+state `run` stored and never measures, writes or sends. The Bash version (`watch.sh`,
+`lib/common.sh`, `checks.d/`) stays one more release as the oracle for the state-machine test.
+Still not built: a `worker` on goweb `jobs` and a read-only panel (`sweep.Collect` and
+`sweep.Apply` are the seams they will call).
 
 ## Commands
 
@@ -34,7 +35,10 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
 
 | Path | What it holds |
 |---|---|
-| `main.go` | the CLI: run/report/ack/unack/acks/import/config, lock, quiet window, logging, heartbeat |
+| `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token, lock, quiet window, logging, heartbeat, the last run for the API |
+| `serve.go` | `vigia serve`: the read-only API on goweb's `api.Router` behind `auth.RequireBearer` (tokens only) |
+| `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
+| `Dockerfile` | the image, `serve` only (`run` needs the operator's ssh keys and stays on the host) |
 | `internal/config` | defaults < env < `watch.env` < profile; `watch.env` and profiles parsed without a shell |
 | `internal/inventory` | `hosts.list` |
 | `internal/remote` | ssh_config subset, the SSH pool (one connection per alias, known_hosts enforced), targets, the PVE guard |
@@ -74,7 +78,10 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
     defangs "@" and escapes Mattermost markup; URLs shown in messages go through `RedactURL`.
     Keep those three where they are (`TestNoMentionInjection`, `TestControlCharsStripped`,
     `TestHTTPSecretsStayOut`).
-11. Code, comments, commits and the README in English.
+11. **The API only reads.** `serve` opens the store read-only per request, never takes the lock,
+    never deletes an expired ack (`Active`, never `ActiveAck`), holds no secret and needs no
+    `watch.env`. Every route needs a token (`TestAPIContract`); URLs go through `RedactURL`.
+12. Code, comments, commits and the README in English.
 
 ## Releasing
 

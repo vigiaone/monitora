@@ -7,6 +7,7 @@ package config
 import (
 	"bufio"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,6 +71,10 @@ type Config struct {
 	NtfyTopic        string
 	NtfyToken        string
 	KumaPushURL      string // VIGIA_KUMA_PUSH_URL: heartbeat at the end of each run (off when empty)
+
+	Listen   string // VIGIA_LISTEN: serve's address (default :8080)
+	Tokens   string // VIGIA_TOKENS or <dir>/tokens.json: the API's tokens
+	LateMins int    // VIGIA_LATE_MINUTES: serve's health degrades when the last run is older (default 45)
 }
 
 // Get returns a setting as read (env + watch.env), or "".
@@ -122,6 +127,8 @@ func Load(dir string, environ []string) (*Config, error) {
 		NtfyTopic:      get("NTFY_TOPIC", ""),
 		NtfyToken:      get("NTFY_TOKEN", ""),
 		KumaPushURL:    get("VIGIA_KUMA_PUSH_URL", ""),
+		Listen:         get("VIGIA_LISTEN", ":8080"),
+		Tokens:         get("VIGIA_TOKENS", filepath.Join(dir, "tokens.json")),
 	}
 	var errs []string
 	intVar := func(k, def string, min int) int {
@@ -139,6 +146,10 @@ func Load(dir string, environ []string) (*Config, error) {
 	c.Parallel = intVar("VIGIA_PARALLEL", "8", 1)
 	c.GCRuns = intVar("VIGIA_GC_RUNS", "72", 0)
 	c.MastodonMaxChars = intVar("MASTODON_MAX_CHARS", "500", 100)
+	c.LateMins = intVar("VIGIA_LATE_MINUTES", "45", 5)
+	if _, port, err := net.SplitHostPort(c.Listen); err != nil || port == "" {
+		errs = append(errs, "VIGIA_LISTEN must be host:port or :port")
+	}
 	if c.Lang != "en" && c.Lang != "pt" {
 		errs = append(errs, "VIGIA_LANG must be en or pt")
 	}

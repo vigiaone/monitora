@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
 )
 
 // TestChangelogHasVersion: every VERSION needs its "## X.Y.Z" entry in CHANGELOG.md.
@@ -149,5 +151,14 @@ LOAD_FACTOR=10000
 	}
 	if strings.Join(kuma, ",") != "up,up,up" {
 		t.Errorf("kuma pushes: %v", kuma)
+	}
+	// each run leaves what it did for the API's health
+	st, err := state.Open(filepath.Join(dir, "state.db"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if lr, ok, err := st.GetLastRun(); err != nil || !ok || lr.Status != "ok" || lr.Run != 3 || lr.Hosts != 1 || lr.Checks != 5 || lr.Events != 1 || lr.At == 0 {
+		t.Errorf("last run: %+v %v %v", lr, ok, err)
 	}
 }

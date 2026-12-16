@@ -15,7 +15,7 @@ through `pct exec`, VMs through `qm guest exec`). Nothing to install on the host
 vigia 2.x is the Go port of the original Bash script (1.x). It reads the same `hosts.list`,
 `profiles.d/` and `watch.env`, keeps the same state machine, and sends the same messages. The
 Bash files stay in the repository for one release, as the rollback path and as the oracle the
-state-machine tests run against; they go in 2.1.
+state-machine tests run against; they go in 2.2.
 
 ## Contents
 
@@ -27,6 +27,7 @@ state-machine tests run against; they go in 2.1.
 - [Declared checks (`checks.toml`)](#declared-checks-checkstoml)
 - [Remote execution](#remote-execution)
 - [Notifications](#notifications)
+- [API (`vigia serve`)](#api-vigia-serve)
 - [Configuration (`watch.env`)](#configuration-watchenv)
 - [Deploy](#deploy)
 - [Moving from the bash version](#moving-from-the-bash-version)
@@ -188,6 +189,51 @@ Checks run after the built-ins, in file order.
   pings an Uptime Kuma push monitor, `down` when a notification failed. Set the monitor's
   interval above the timer's period.
 
+## API (`vigia serve`)
+
+`vigia serve` is a read-only JSON API over what `run` stored, so other apps can ask what is
+wrong in the fleet. It follows the family's API standard (open/gcn/goweb,
+`docs/api-standard.md`) like cve-watch, atualiza and updates. **The contract is
+[`openapi.yaml`](openapi.yaml)** (OpenAPI 3.1), also served at `GET /api/v1/openapi.json`; a test
+fails when a route and the document differ ([decision 0003](docs/decisions/0003-read-only-api.md)).
+
+| Route | Returns |
+|---|---|
+| `GET /api/v1/hosts` | the inventory, each host with the worst state of its keys |
+| `GET /api/v1/problems` | what is not OK now: ALERTING first, then PENDING, with any ack |
+| `GET /api/v1/states?host=&check=&state=&limit=&offset=` | every stored key, with `total` |
+| `GET /api/v1/checks` | the built-ins and the declared checks (URLs without user, password or query) |
+| `GET /api/v1/acks` | the acks active now |
+| `GET /api/v1/health` | `database` and `last_run` (degraded after `VIGIA_LATE_MINUTES`, or when notifications failed) |
+
+Every route needs a token: vigia has no sign-in. One token per consumer, named after it:
+
+```sh
+vigia token add cve-watch --days 365 --dir DIR   # prints it once: put it straight in the vault
+vigia token list --dir DIR
+vigia token revoke <id> --dir DIR
+curl -sS -H "Authorization: Bearer $VIGIA_API_TOKEN" http://vigia-api:8080/api/v1/problems
+```
+
+`serve` never takes the lock, writes the state, measures or sends, and needs no `watch.env`: it
+holds no secret. It opens the database read-only per request. The image
+(`registry.gutocarvalho.net/images/vigia:X.Y.Z-BUILD`) runs only `serve`:
+
+```sh
+# the database in its own directory (VIGIA_DB=$HOME/vigia/db/state.db in watch.env), so the
+# container gets it read-write (SQLite's WAL needs the -shm file) and nothing else of DIR
+docker run -d --name vigia-api --restart unless-stopped --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  -v "$HOME/vigia/db:/data/db" -v "$HOME/vigia/hosts.list:/data/hosts.list:ro" \
+  -v "$HOME/vigia/checks.toml:/data/checks.toml:ro" \
+  -e VIGIA_DB=/data/db/state.db -e VIGIA_TOKENS=/data/db/tokens.json \
+  --network apps -p 127.0.0.1:8096:8080 registry.gutocarvalho.net/images/vigia:X.Y.Z-BUILD
+docker exec vigia-api /vigia token add cve-watch
+```
+
+Plain HTTP on a private network: other apps reach it by container name; anything that crosses
+hosts goes through your edge with TLS.
+
 ## Configuration (`watch.env`)
 
 Plain `KEY=value` lines (read without a shell; anything that needs expansion is refused). See
@@ -212,6 +258,9 @@ Plain `KEY=value` lines (read without a shell; anything that needs expansion is 
 | `VIGIA_PARALLEL` | `8` | hosts measured at once |
 | `VIGIA_GC_RUNS` | `72` | forget keys not seen for N runs (`0` = never) |
 | `VIGIA_KUMA_PUSH_URL` | — | heartbeat after each run |
+| `VIGIA_LISTEN` | `:8080` | `serve`'s address |
+| `VIGIA_TOKENS` | `DIR/tokens.json` | the API's tokens |
+| `VIGIA_LATE_MINUTES` | `45` | `serve`'s health degrades when the last run is older |
 | `WATCH_HOSTS`, `VIGIA_CHECKS`, `VIGIA_DB`, `VIGIA_LOG` | `DIR/…` | file locations (`VIGIA_LOG=-` = stderr only) |
 | `VIGIA_SSH_CONFIG`, `VIGIA_KNOWN_HOSTS` | `~/.ssh/…` | ssh files |
 

@@ -1,0 +1,298 @@
+openapi: 3.1.0
+info:
+  title: vigia API
+  version: "1"
+  summary: What vigia knows about the fleet, read from its last runs.
+  description: |
+    Read-only, tokens only (vigia has no sign-in): `Authorization: Bearer vigia_...`, made
+    with `vigia token add <name>`. It reads what `vigia run` stored and never measures,
+    writes or sends anything.
+
+    Shape shared by every app of the family (open/gcn/goweb, docs/api-standard.md): JSON
+    objects that carry `version`; lists under their own name with `total`, `limit` and
+    `offset`; times in RFC 3339 UTC or `null`; errors as `{"error", "message"}`.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /
+security:
+  - bearer: []
+tags:
+  - name: fleet
+  - name: meta
+paths:
+  /api/v1/hosts:
+    get:
+      tags: [fleet]
+      operationId: listHosts
+      summary: The inventory, in its order, each host with the worst state of its keys
+      responses:
+        "200":
+          description: Every host (not paged).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, hosts]
+                properties:
+                  version: {type: string}
+                  hosts:
+                    type: array
+                    items:
+                      type: object
+                      required: [alias, label, status, keys, problems]
+                      properties:
+                        alias: {type: string, description: "How vigia reaches it: an ssh alias, local, lxc:<node>:<vmid> or vm:<node>:<vmid>."}
+                        label: {type: string, description: The name alerts use.}
+                        profile: {type: string}
+                        status: {$ref: "#/components/schemas/StateName"}
+                        keys: {type: integer, description: Stored check+subject keys of the host.}
+                        problems: {type: integer, description: Keys that are not OK.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/states:
+    get:
+      tags: [fleet]
+      operationId: listStates
+      summary: Every stored key (host + check + subject) with its state
+      parameters:
+        - name: host
+          in: query
+          description: A host label, exactly.
+          schema: {type: string, maxLength: 100}
+        - name: check
+          in: query
+          description: A check name, exactly.
+          schema: {type: string, maxLength: 100}
+        - name: state
+          in: query
+          schema: {$ref: "#/components/schemas/StateName"}
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: A page of keys, by host, check and subject.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/List"
+                  - type: object
+                    required: [version, states]
+                    properties:
+                      version: {type: string}
+                      states:
+                        type: array
+                        items: {$ref: "#/components/schemas/State"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/problems:
+    get:
+      tags: [fleet]
+      operationId: listProblems
+      summary: What is not OK now
+      description: ALERTING first, then PENDING (failing, still inside its min_duration); oldest first. Not paged.
+      responses:
+        "200":
+          description: The problems.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, alerting, pending, problems]
+                properties:
+                  version: {type: string}
+                  alerting: {type: integer}
+                  pending: {type: integer}
+                  problems:
+                    type: array
+                    items: {$ref: "#/components/schemas/State"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/checks:
+    get:
+      tags: [fleet]
+      operationId: listChecks
+      summary: The built-in checks and the ones declared in checks.toml
+      responses:
+        "200":
+          description: Every check, in the order a run applies them.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, checks]
+                properties:
+                  version: {type: string}
+                  checks:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, type, hosts]
+                      properties:
+                        name: {type: string}
+                        type: {type: string, enum: [builtin, unit, port, http, dig, cert]}
+                        hosts:
+                          type: array
+                          description: 'Inventory labels or aliases; "*" = every host, "local" = the runner.'
+                          items: {type: string}
+                        subject: {type: string}
+                        min_duration: {type: string}
+                        units:
+                          type: array
+                          items: {type: string}
+                        port: {type: integer}
+                        url: {type: string, description: "http checks: the URL without user, password or query (they may carry a secret)."}
+                        query: {type: string}
+                        file: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/acks:
+    get:
+      tags: [fleet]
+      operationId: listAcks
+      summary: The acks active now
+      responses:
+        "200":
+          description: Every active ack, by key.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, acks]
+                properties:
+                  version: {type: string}
+                  acks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: {type: string}
+                        host: {type: string}
+                        check: {type: string}
+                        subject: {type: string}
+                        mode: {type: string, description: "mute, or the seconds between reminders."}
+                        until: {$ref: "#/components/schemas/Time"}
+                        created: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/health:
+    get:
+      tags: [meta]
+      operationId: health
+      summary: The app's health in the family's common format
+      description: "`checks`: `database`, and `last_run` (degraded when older than VIGIA_LATE_MINUTES, 45 by default, or when its notifications failed). A run inside the quiet window counts."
+      responses:
+        "200":
+          description: ok or degraded.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "503":
+          description: down (the database does not open).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+  /api/v1/openapi.json:
+    get:
+      tags: [meta]
+      operationId: openapi
+      summary: This document, as JSON
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI 3.1 document.
+          content:
+            application/json:
+              schema: {type: object}
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: "`vigia_<id>_<secret>`, one per consumer: `vigia token add <consumer> [--days N]`."
+  parameters:
+    limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+    offset:
+      name: offset
+      in: query
+      schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}
+  responses:
+    BadParameter:
+      description: A parameter out of range (`bad_parameter`).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Unauthorized:
+      description: No token, or a bad or expired one (`unauthorized`); 429 after repeated bad tokens.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Internal:
+      description: Logged by the app; the answer never carries the detail.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+  schemas:
+    Time:
+      description: RFC 3339 in UTC, or null when unknown.
+      oneOf:
+        - {type: string, format: date-time}
+        - {type: "null"}
+    StateName:
+      type: string
+      enum: [OK, PENDING, ALERTING]
+    List:
+      type: object
+      required: [total, limit, offset]
+      properties:
+        total: {type: integer}
+        limit: {type: integer}
+        offset: {type: integer}
+    Problem:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+        message: {type: string}
+    Health:
+      type: object
+      required: [app, version, status, checks]
+      properties:
+        app: {type: string}
+        version: {type: string}
+        status: {type: string, enum: [ok, degraded, down]}
+        checks:
+          type: object
+          additionalProperties:
+            type: object
+            required: [status]
+            properties:
+              status: {type: string, enum: [ok, degraded, down]}
+              detail: {type: string}
+              at: {$ref: "#/components/schemas/Time"}
+    State:
+      type: object
+      required: [key, host, check, subject, state, since, last_notify, ack]
+      properties:
+        key: {type: string, description: "host__check__subject, sanitized: stable, use it to refer to a key."}
+        host: {type: string, description: "The host's label (empty for a key imported from bash and not measured since)."}
+        check: {type: string}
+        subject: {type: string}
+        state: {$ref: "#/components/schemas/StateName"}
+        since: {$ref: "#/components/schemas/Time", description: "When it started failing; null when OK."}
+        last_notify: {$ref: "#/components/schemas/Time"}
+        ack:
+          description: The active ack, or null.
+          oneOf:
+            - type: object
+              properties:
+                mode: {type: string}
+                until: {$ref: "#/components/schemas/Time"}
+            - {type: "null"}

@@ -3,6 +3,20 @@
 All notable changes to vigia (the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.1.0 — 2026-12-16
+
+### Added
+- **`vigia serve`, a read-only API** in the family's standard (open/gcn/goweb), documented in
+  `openapi.yaml` (OpenAPI 3.1, served at `/api/v1/openapi.json`): `GET /api/v1/hosts`,
+  `/problems`, `/states` (filters and paging), `/checks`, `/acks` and `/health`. Tokens only
+  (`vigia token add|list|revoke`); it never measures, writes or sends, and holds no secret.
+- An image, `registry.gutocarvalho.net/images/vigia`, that runs `serve`.
+- `run` records what it did (time, status, hosts, checks, events) for the API's health.
+- Settings `VIGIA_LISTEN`, `VIGIA_TOKENS`, `VIGIA_LATE_MINUTES`.
+
+### Changed
+- open/gcn/goweb 0.9.0 → 0.10.0. The Bash version goes in 2.2.
+
 ## 2.0.0 — 2026-12-15
 
 vigia is now a Go program (the Bash script stays in the repository until the switch). It reads
