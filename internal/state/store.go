@@ -1,0 +1,361 @@
+package state
+
+import (
+	"bufio"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
+)
+
+// Schema: the key is the bash file name (see Key); label/check/subject are filled when the
+// key is seen (imported rows start without them). last_seen is the run number that last
+// measured the key, for garbage collection.
+var schema = []string{
+	`CREATE TABLE IF NOT EXISTS state (
+		key TEXT PRIMARY KEY,
+		label TEXT, check_name TEXT, subject TEXT,
+		state TEXT NOT NULL,
+		since INTEGER NOT NULL DEFAULT 0,
+		last_notify INTEGER NOT NULL DEFAULT 0,
+		last_seen INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE TABLE IF NOT EXISTS acks (
+		key TEXT PRIMARY KEY,
+		renotify TEXT NOT NULL,
+		until INTEGER NOT NULL DEFAULT 0,
+		label TEXT NOT NULL, check_name TEXT NOT NULL, subject TEXT NOT NULL,
+		created TEXT NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
+}
+
+// Store is the SQLite file.
+type Store struct {
+	DB       *sql.DB
+	ReadOnly bool
+}
+
+// Open opens (and creates) the database. readOnly opens an existing file without writing;
+// a missing file then gives an empty in-memory store, so `report` works before any run.
+func Open(path string, readOnly bool) (*Store, error) {
+	if readOnly {
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			db, err := sqlitekit.Open(":memory:", false, schema...)
+			if err != nil {
+				return nil, err
+			}
+			return &Store{DB: db, ReadOnly: true}, nil
+		}
+	}
+	db, err := sqlitekit.Open(path, readOnly, schema...)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{DB: db, ReadOnly: readOnly}, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.DB.Close() }
+
+// Get returns the entry of key (zero value when unknown).
+func (s *Store) Get(key string) (Entry, error) {
+	var e Entry
+	err := s.DB.QueryRow(`SELECT state, since, last_notify FROM state WHERE key=?`, key).Scan(&e.State, &e.Since, &e.LastNotify)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Entry{}, nil
+	}
+	return e, err
+}
+
+// Put stores the entry and marks the key seen in run.
+func (s *Store) Put(key, label, check, subject string, e Entry, run int64) error {
+	_, err := s.DB.Exec(`INSERT INTO state(key, label, check_name, subject, state, since, last_notify, last_seen)
+		VALUES(?,?,?,?,?,?,?,?)
+		ON CONFLICT(key) DO UPDATE SET label=excluded.label, check_name=excluded.check_name, subject=excluded.subject,
+			state=excluded.state, since=excluded.since, last_notify=excluded.last_notify, last_seen=excluded.last_seen`,
+		key, label, check, subject, e.State, e.Since, e.LastNotify, run)
+	return err
+}
+
+// Touch marks as seen in run every key of a host (label) — or of one check of it when check
+// is not "" — that was not measured this run: the host did not answer, or the check could
+// not run. Garbage collection only forgets keys that were measurable and absent.
+func (s *Store) Touch(label, check string, run int64) error {
+	prefix := sanitize(label) + "__"
+	if check != "" {
+		prefix += sanitize(check) + "__"
+	}
+	like := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
+	q := `UPDATE state SET last_seen=? WHERE (label=? AND (?='' OR check_name=?)) OR (label IS NULL AND key LIKE ? ESCAPE '\')`
+	_, err := s.DB.Exec(q, run, label, check, check, like)
+	return err
+}
+
+// NextRun increments and returns the run counter.
+func (s *Store) NextRun() (int64, error) {
+	var n int64
+	err := s.DB.QueryRow(`SELECT CAST(v AS INTEGER) FROM meta WHERE k='run'`).Scan(&n)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	n++
+	_, err = s.DB.Exec(`INSERT INTO meta(k, v) VALUES('run', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, strconv.FormatInt(n, 10))
+	return n, err
+}
+
+// GC forgets keys not seen for keep runs (keep 0 = never). It returns how many went.
+func (s *Store) GC(run int64, keep int) (int64, error) {
+	if keep <= 0 {
+		return 0, nil
+	}
+	r, err := s.DB.Exec(`DELETE FROM state WHERE last_seen < ?`, run-int64(keep))
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
+// ---------------------------------------------------------------- acks
+
+// Ack returns the ack of key, or nil.
+func (s *Store) Ack(key string) (*Ack, error) {
+	a := Ack{Key: key}
+	err := s.DB.QueryRow(`SELECT renotify, until, label, check_name, subject, created FROM acks WHERE key=?`, key).
+		Scan(&a.Renotify, &a.Until, &a.Label, &a.Check, &a.Subject, &a.Created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// ActiveAck is ack_active: the key's ack if it applies at now. An expired ack is deleted,
+// except on a read-only store (report mode never writes).
+func (s *Store) ActiveAck(key string, now int64) (*Ack, error) {
+	a, err := s.Ack(key)
+	if err != nil || a == nil {
+		return nil, err
+	}
+	if !a.Active(now) {
+		if !s.ReadOnly {
+			if err := s.DeleteAck(key); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	}
+	return a, nil
+}
+
+// PutAck stores an ack (replacing the key's previous one).
+func (s *Store) PutAck(a Ack) error {
+	_, err := s.DB.Exec(`INSERT INTO acks(key, renotify, until, label, check_name, subject, created) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(key) DO UPDATE SET renotify=excluded.renotify, until=excluded.until, label=excluded.label,
+			check_name=excluded.check_name, subject=excluded.subject, created=excluded.created`,
+		a.Key, a.Renotify, a.Until, a.Label, a.Check, a.Subject, a.Created)
+	return err
+}
+
+// DeleteAck removes key's ack; it reports whether there was one.
+func (s *Store) DeleteAck(key string) error {
+	_, err := s.DB.Exec(`DELETE FROM acks WHERE key=?`, key)
+	return err
+}
+
+// Acks lists every ack, by key (the order of the bash glob).
+func (s *Store) Acks() ([]Ack, error) {
+	rows, err := s.DB.Query(`SELECT key, renotify, until, label, check_name, subject, created FROM acks ORDER BY key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Ack
+	for rows.Next() {
+		var a Ack
+		if err := rows.Scan(&a.Key, &a.Renotify, &a.Until, &a.Label, &a.Check, &a.Subject, &a.Created); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ---------------------------------------------------------------- import
+
+// ImportResult counts what Import read.
+type ImportResult struct{ States, Acks, Skipped int }
+
+// Import reads the bash version's state/ and acks/ directories: state files hold
+// "STATE|since|last_notify" and are named by Key; ack files hold
+// "renotify|until|label|check|subject|created". Sub-directories (e.g. .orphans-*) are
+// skipped. Existing keys are overwritten. Imported state rows are marked seen in run.
+func (s *Store) Import(stateDir, ackDir string, run int64) (ImportResult, error) {
+	var res ImportResult
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return res, err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	if stateDir != "" {
+		files, err := os.ReadDir(stateDir)
+		if err != nil {
+			return res, err
+		}
+		for _, f := range files {
+			if f.IsDir() || strings.HasPrefix(f.Name(), ".") {
+				continue
+			}
+			line, err := firstLine(filepath.Join(stateDir, f.Name()))
+			if err != nil {
+				return res, err
+			}
+			p := strings.Split(line, "|")
+			st := p[0]
+			if st != OK && st != Pending && st != Alerting || len(p) < 3 {
+				res.Skipped++
+				continue
+			}
+			since, _ := strconv.ParseInt(p[1], 10, 64)
+			last, _ := strconv.ParseInt(p[2], 10, 64)
+			if _, err := tx.Exec(`INSERT INTO state(key, state, since, last_notify, last_seen) VALUES(?,?,?,?,?)
+				ON CONFLICT(key) DO UPDATE SET state=excluded.state, since=excluded.since, last_notify=excluded.last_notify, last_seen=excluded.last_seen`,
+				f.Name(), st, since, last, run); err != nil {
+				return res, err
+			}
+			res.States++
+		}
+	}
+	if ackDir != "" {
+		files, err := os.ReadDir(ackDir)
+		if err != nil {
+			return res, err
+		}
+		for _, f := range files {
+			if f.IsDir() || strings.HasPrefix(f.Name(), ".") {
+				continue
+			}
+			line, err := firstLine(filepath.Join(ackDir, f.Name()))
+			if err != nil {
+				return res, err
+			}
+			p := strings.SplitN(line, "|", 6)
+			if len(p) < 6 {
+				res.Skipped++
+				continue
+			}
+			until, _ := strconv.ParseInt(p[1], 10, 64)
+			if _, err := tx.Exec(`INSERT INTO acks(key, renotify, until, label, check_name, subject, created) VALUES(?,?,?,?,?,?,?)
+				ON CONFLICT(key) DO UPDATE SET renotify=excluded.renotify, until=excluded.until, label=excluded.label,
+					check_name=excluded.check_name, subject=excluded.subject, created=excluded.created`,
+				f.Name(), p[0], until, p[2], p[3], p[4], p[5]); err != nil {
+				return res, err
+			}
+			res.Acks++
+		}
+	}
+	return res, tx.Commit()
+}
+
+func firstLine(file string) (string, error) {
+	f, err := os.Open(file) // #nosec G304 -- files of the bash state directory
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	if sc.Scan() {
+		return strings.TrimRight(sc.Text(), "\r"), nil
+	}
+	if err := sc.Err(); err != nil {
+		return "", fmt.Errorf("%s: %v", file, err)
+	}
+	return "", nil
+}
+
+// ---------------------------------------------------------------- read side (the API)
+
+// Row is one stored key. Label, Check and Subject are "" for rows imported from bash that no
+// run has measured since.
+type Row struct {
+	Key, Label, Check, Subject string
+	State                      string
+	Since, LastNotify          int64
+	LastSeen                   int64 // run number
+}
+
+// Rows lists every stored key in inventory-independent order (label, check, subject, key).
+func (s *Store) Rows() ([]Row, error) {
+	rows, err := s.DB.Query(`SELECT key, COALESCE(label, ''), COALESCE(check_name, ''), COALESCE(subject, ''),
+		state, since, last_notify, last_seen FROM state ORDER BY label, check_name, subject, key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Row
+	for rows.Next() {
+		var r Row
+		if err := rows.Scan(&r.Key, &r.Label, &r.Check, &r.Subject, &r.State, &r.Since, &r.LastNotify, &r.LastSeen); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// LastRun is what the last `run` did, for the API's health. Status: ok, quiet (inside the
+// quiet window, nothing measured), notify_failed.
+type LastRun struct {
+	At         int64  `json:"at"`
+	Status     string `json:"status"`
+	Hosts      int    `json:"hosts"`
+	Checks     int    `json:"checks"`
+	Events     int    `json:"events"`
+	DurationMS int64  `json:"duration_ms"`
+	Run        int64  `json:"run"`
+}
+
+// SetLastRun records the run (in meta, as JSON).
+func (s *Store) SetLastRun(lr LastRun) error {
+	b, err := json.Marshal(lr)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT INTO meta(k, v) VALUES('last_run', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, string(b))
+	return err
+}
+
+// GetLastRun returns the last recorded run; ok is false before the first one (or before 2.1).
+func (s *Store) GetLastRun() (LastRun, bool, error) {
+	var v string
+	err := s.DB.QueryRow(`SELECT v FROM meta WHERE k='last_run'`).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return LastRun{}, false, nil
+	}
+	if err != nil {
+		return LastRun{}, false, err
+	}
+	var lr LastRun
+	if err := json.Unmarshal([]byte(v), &lr); err != nil {
+		return LastRun{}, false, err
+	}
+	return lr, true, nil
+}
+
+// CurrentRun is the run counter without moving it (0 before the first run).
+func (s *Store) CurrentRun() (int64, error) {
+	var n int64
+	err := s.DB.QueryRow(`SELECT CAST(v AS INTEGER) FROM meta WHERE k='run'`).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return n, err
+}

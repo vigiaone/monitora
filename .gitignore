@@ -1,7 +1,7 @@
 # secrets and runtime state — NEVER commit
 watch.env
-state/
-acks/
+/state/
+/acks/
 *.log
 .lock
 state.db
@@ -26,4 +26,4 @@ trace.txt
 # OS junk
 .DS_Store
 tokens.json
-db/
+/db/

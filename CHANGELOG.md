@@ -17,6 +17,11 @@ All notable changes to vigia (the `watch` fleet watcher). Versions follow
 ### Changed
 - open/gcn/goweb 0.9.0 → 0.10.0. The Bash version goes in 2.2.
 
+### Fixed
+- `internal/state` was missing from the repository since 2.0.0: `.gitignore`'s `state/` (the Bash
+  version's directory) matched it too. The rules are now anchored to the root, and CI builds
+  again.
+
 ## 2.0.0 — 2026-12-15
 
 vigia is now a Go program (the Bash script stays in the repository until the switch). It reads
