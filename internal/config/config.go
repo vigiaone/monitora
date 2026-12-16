@@ -161,8 +161,11 @@ func Load(dir string, environ []string) (*Config, error) {
 	if c.MastodonToken != "" && (c.MastodonURL == "" || c.MastodonTarget == "") {
 		errs = append(errs, "MASTODON_TOKEN needs MASTODON_URL and MASTODON_TARGET")
 	}
-	if c.NtfyTopic != "" && c.NtfyURL == "" {
-		errs = append(errs, "NTFY_TOPIC needs NTFY_URL")
+	if c.NtfyTopic != "" && !strings.HasPrefix(c.NtfyURL, "https://") {
+		errs = append(errs, "NTFY_TOPIC needs NTFY_URL (https://)")
+	}
+	if c.MattermostHook != "" && !strings.HasPrefix(c.MattermostHook, "https://") {
+		errs = append(errs, "MATTERMOST_WEBHOOK must be https://")
 	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("config: %s", strings.Join(errs, "; "))

@@ -82,6 +82,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	app := &app{cfg: cfg, lang: i18n.Lang(cfg.Lang), stdout: stdout, stderr: stderr, quiet: *claude}
+	// watch.sh kept its acks next to itself; vigia uses DIR. Refuse a DIR without an
+	// inventory, so an ack typed in the wrong directory never lands in a state.db the timer
+	// does not read.
+	if _, err := os.Stat(cfg.Hosts); err != nil && cmd != "version" {
+		fmt.Fprintf(stderr, "%s not found: run in vigia's directory or pass --dir (or set VIGIA_DIR)\n", cfg.Hosts)
+		return 2
+	}
 	switch cmd {
 	case "run":
 		return app.sweep(false, *dry, *claude)
@@ -281,7 +288,7 @@ func (a *app) send(ctx context.Context, evs []alert.Event) error {
 	notify.UserAgent = "vigia/" + version
 	var push alert.Pusher
 	if a.cfg.NtfyTopic != "" {
-		push = &alert.Ntfy{URL: a.cfg.NtfyURL, Topic: a.cfg.NtfyTopic, Token: a.cfg.NtfyToken}
+		push = alert.NewNtfy(a.cfg.NtfyURL, a.cfg.NtfyTopic, a.cfg.NtfyToken)
 	}
 	s, err := alert.NewSender(a.lang, a.cfg.Label, a.cfg.MastodonURL, a.cfg.MastodonToken, a.cfg.MastodonTarget,
 		a.cfg.MastodonMaxChars, a.cfg.MattermostHook, push)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -319,16 +320,26 @@ func cutRunes(s string, n int) string {
 // fetch runs the http check: bad when the request failed, the status is not the expected
 // one, or the body lacks the text.
 func (s *Spec) fetch(ctx context.Context) (bool, map[string]string) {
-	vars := map[string]string{"url": strings.TrimPrefix(strings.TrimPrefix(s.URL, "https://"), "http://"), "code": "000", "body": "", "extract": ""}
+	shown := RedactURL(s.URL)
+	vars := map[string]string{"url": strings.TrimPrefix(strings.TrimPrefix(shown, "https://"), "http://"), "code": "000", "body": "", "extract": ""}
+	// an error quotes the URL: never let its userinfo or query (tokens) reach a channel
+	redact := func(e error) string {
+		m := e.Error()
+		var ue *url.Error // the client quotes the URL (password masked, query kept): rebuild it
+		if errors.As(e, &ue) {
+			m = fmt.Sprintf("%s %q: %v", ue.Op, shown, ue.Err)
+		}
+		return strings.ReplaceAll(m, s.URL, shown)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL, nil)
 	if err != nil {
-		vars["body"] = err.Error()
+		vars["body"] = cutRunes(Squeeze(redact(err)), 120)
 		return true, vars
 	}
 	req.Header.Set("User-Agent", "vigia")
 	resp, err := s.httpClient().Do(req) // #nosec G107 -- the operator's configured URL
 	if err != nil {
-		vars["body"] = cutRunes(Squeeze(err.Error()), 120)
+		vars["body"] = cutRunes(Squeeze(redact(err)), 120)
 		return true, vars
 	}
 	defer resp.Body.Close()
@@ -352,6 +363,17 @@ func (s *Spec) fetch(ctx context.Context) (bool, map[string]string) {
 	}
 	vars["body"] = cutRunes(body, 120)
 	return bad, vars
+}
+
+// RedactURL drops the userinfo and the query (where tokens live) from a URL shown in a
+// message: scheme://host/path.
+func RedactURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "(bad url)"
+	}
+	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+	return u.String()
 }
 
 // dialDays connects with TLS and returns the days until the leaf certificate expires

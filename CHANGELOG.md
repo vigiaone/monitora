@@ -27,7 +27,16 @@ the same `hosts.list`, `profiles.d/` and `watch.env` and sends the same messages
 - **Both languages**: `VIGIA_LANG=en` (default) or `pt`, which keeps bolha-watch's texts byte
   for byte; `WATCH_LABEL` names the digest.
 - `watch.env` is read without a shell: plain `KEY=value` only.
-- The ntfy transport lives in vigia behind a small interface until goweb `notify` gets one.
+- Channels come from goweb `notify` 0.9.0 (Mastodon, Mattermost, ntfy). ntfy now uses its JSON
+  API (the topic never appears in a URL or an error) and needs an https `NTFY_URL`;
+  `MATTERMOST_WEBHOOK` must be https too.
+- Measured text cannot hurt the reader: an "@" in a measured value (mount name, HTTP body,
+  command output) is defanged with a zero-width space so it mentions nobody (only
+  `MASTODON_TARGET` is a real mention); Mattermost text has `<`, `>` and `&` escaped; control
+  characters are dropped from every measured field; an HTTP check never shows the URL's
+  userinfo or query string, not even in an error.
+- `ack`, `unack`, `acks` and `import` refuse a directory without `hosts.list`, so an ack never
+  lands in a `state.db` the timer does not read.
 - It also carries what the deployed Bash copy had grown beyond 1.0.0: `vm:` targets through
   `qm guest exec`, the guard against a stuck `/etc/pve`, ntfy, and the per-site checks.
 - The old `checks.d/40-xmpp.sh` is not ported: its host left the inventory long ago.

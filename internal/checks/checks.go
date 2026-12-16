@@ -37,8 +37,26 @@ type Host struct {
 	Unmeasured []string // checks that could not measure (their keys are kept alive)
 }
 
-// Report adds an observation.
-func (h *Host) Report(o Obs) { h.Obs = append(h.Obs, o) }
+// Report adds an observation. Subject, message and detail carry text measured on the host
+// (mount names, HTTP bodies, command output): control characters are dropped here, once, so
+// the report, the log and the alerts never carry terminal escapes or forged lines.
+func (h *Host) Report(o Obs) {
+	o.Subject, o.Msg, o.Detail = StripControl(o.Subject), StripControl(o.Msg), StripControl(o.Detail)
+	h.Obs = append(h.Obs, o)
+}
+
+// StripControl removes C0 (except tab), DEL and C1 control characters.
+func StripControl(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\t' {
+			return r
+		}
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			return -1
+		}
+		return r
+	}, s)
+}
 
 // Warn logs a check that could not measure; its keys are not garbage-collected.
 func (h *Host) Warn(check, format string, a ...any) {

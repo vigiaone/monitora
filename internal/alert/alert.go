@@ -39,6 +39,27 @@ const (
 	Recovery = 3
 )
 
+// Defang breaks mentions in text that comes from the monitored side (a disk label, an HTTP
+// body, a unit state): a zero-width space after every "@", so "@someone" or "@channel" in a
+// measured value can never notify anybody. Only the configured target is a real mention.
+func Defang(s string) string { return strings.ReplaceAll(s, "@", "@\u200b") }
+
+// EscapeMarkup escapes the three characters Mattermost/Slack read markup from (<, >, &), so a
+// measured value cannot form <!channel> or a link.
+func EscapeMarkup(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+// defanged returns the events with their measured fields (subject, message) defanged.
+func defanged(evs []Event) []Event {
+	out := make([]Event, len(evs))
+	for i, e := range evs {
+		e.Subject, e.Msg = Defang(e.Subject), Defang(e.Msg)
+		out[i] = e
+	}
+	return out
+}
+
 // Line is "<label> [<check>/<subject>] <msg>".
 func (e Event) Line() string { return fmt.Sprintf("%s [%s/%s] %s", e.Label, e.Check, e.Subject, e.Msg) }
 
@@ -169,33 +190,28 @@ func NtfyFor(lang i18n.Lang, e Event) Push {
 	return Push{Title: title, Priority: "high", Tags: "warning", Body: prefix + e.Msg}
 }
 
-// Pusher sends ntfy messages. It is an interface so the transport can move to goweb's
-// notify package (ntfy is planned there) without touching the callers.
+// Pusher sends ntfy messages. The transport is goweb notify's (JSON API, so the topic never
+// appears in a URL or an error); the interface keeps tests and callers independent of it.
 type Pusher interface {
 	Push(ctx context.Context, p Push) error
 }
 
-// Ntfy publishes to <url>/<topic> (optional bearer token).
-type Ntfy struct {
-	URL, Topic, Token string
-	Client            *http.Client
+type notifyPusher struct{ t notify.Transport }
+
+// NewNtfy publishes to topic on server (https) with an optional access token.
+func NewNtfy(server, topic, token string) Pusher {
+	k, _ := notify.KindByName("ntfy")
+	return notifyPusher{k.New(notify.Values{"server": server, "topic": topic, "token": token})}
 }
 
-// Push sends one message: status checked, one retry on a network error or 429/5xx.
-func (n *Ntfy) Push(ctx context.Context, p Push) error {
-	target := strings.TrimRight(n.URL, "/") + "/" + url.PathEscape(n.Topic)
-	h := map[string]string{"Title": p.Title, "Priority": p.Priority, "Tags": p.Tags}
-	if n.Token != "" {
-		h["Authorization"] = "Bearer " + n.Token
+func (n notifyPusher) Push(ctx context.Context, p Push) error {
+	var tags []string
+	for _, t := range strings.Split(p.Tags, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			tags = append(tags, t)
+		}
 	}
-	return send(ctx, n.client(), http.MethodPost, target, []byte(p.Body), h, "ntfy "+notify.Where(target))
-}
-
-func (n *Ntfy) client() *http.Client {
-	if n.Client != nil {
-		return n.Client
-	}
-	return &http.Client{Timeout: 15 * time.Second}
+	return n.t.Send(ctx, notify.Message{Subject: p.Title, Text: p.Body, Priority: p.Priority, Tags: tags})
 }
 
 // Sleep is replaceable in tests.
@@ -285,10 +301,10 @@ func NewSender(lang i18n.Lang, name, mastoURL, mastoToken, mastoTarget string, m
 
 // Send delivers everything; it keeps going when one channel fails and returns all errors.
 func (s *Sender) Send(ctx context.Context, at time.Time, evs []Event) error {
-	header, lines := Digest(s.Lang, s.Name, at, evs)
+	header, lines := Digest(s.Lang, s.Name, at, defanged(evs))
 	var errs []error
 	if s.Mattermost != nil {
-		if err := s.Mattermost.Send(ctx, notify.Message{Subject: s.Name, Text: Text(header, lines)}); err != nil {
+		if err := s.Mattermost.Send(ctx, notify.Message{Subject: s.Name, Text: EscapeMarkup(Text(header, lines))}); err != nil {
 			errs = append(errs, fmt.Errorf("mattermost: %w", err))
 		}
 	}

@@ -41,7 +41,7 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
 | `internal/checks` | the `Check` interface, built-ins (reach, disk+inode, mem, load), declared checks from `checks.toml` |
 | `internal/state` | the state machine (`Step`), the bash-compatible `Key`, SQLite store, acks, import, GC |
 | `internal/sweep` | parallel collection in inventory order, `Apply` (state machine over observations), the report table |
-| `internal/alert` | digest, Mastodon thread split, ntfy, Kuma push, the `Sender` |
+| `internal/alert` | digest, Mastodon thread split, ntfy mapping, Kuma push, the `Sender` (channels are goweb `notify`) |
 | `internal/i18n` | every text in en and pt (pt = bolha-watch's texts byte for byte) |
 | `checks.toml.example`, `watch.env.example`, `hosts.list.example` | templates for the local files |
 | `docs/decisions/` | decisions that are expensive to change |
@@ -70,7 +70,11 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
    Changing a pt text changes what people already receive: don't, unless that is the point.
 9. **New settings** are validated in `config.Load`, listed in the README table and
    `watch.env.example`. A new per-host threshold also goes into `TunableNames`.
-10. Code, comments, commits and the README in English.
+10. **Measured text is untrusted.** `Host.Report` strips control characters; the `Sender`
+    defangs "@" and escapes Mattermost markup; URLs shown in messages go through `RedactURL`.
+    Keep those three where they are (`TestNoMentionInjection`, `TestControlCharsStripped`,
+    `TestHTTPSecretsStayOut`).
+11. Code, comments, commits and the README in English.
 
 ## Releasing
 

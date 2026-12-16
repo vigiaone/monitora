@@ -69,3 +69,41 @@ bad = "app falhou: HTTP {code}"
 		t.Errorf("down: %+v", obs)
 	}
 }
+
+// TestHTTPSecretsStayOut: userinfo and query string (tokens) never reach the message, also
+// when the request fails and the error quotes the URL.
+func TestHTTPSecretsStayOut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
+	addr := srv.URL
+	srv.Close() // refused: the error path
+	cs := loadSpecs(t, fmt.Sprintf(`
+[[check]]
+name = "web"
+type = "http"
+hosts = ["local"]
+url = "%s/health?token=SECRET123"
+bad = "{url} falhou: {body}"
+`, strings.Replace(addr, "http://", "http://user:PASSW0RD@", 1)))
+	h := &Host{Host: hostLocal(), Lang: "pt", Log: func(string, ...any) {}}
+	cs[0].Run(context.Background(), h)
+	m := h.Obs[0].Msg
+	if strings.Contains(m, "SECRET123") || strings.Contains(m, "PASSW0RD") || strings.Contains(m, "user") {
+		t.Errorf("secret in message: %q", m)
+	}
+	if !strings.Contains(m, "/health falhou") {
+		t.Errorf("message lost the redacted URL: %q", m)
+	}
+	if got := RedactURL("https://u:p@h.example/a?b=c#d"); got != "https://h.example/a" {
+		t.Errorf("RedactURL = %q", got)
+	}
+}
+
+// TestControlCharsStripped: escapes in measured text never reach the report or the alerts.
+func TestControlCharsStripped(t *testing.T) {
+	h := &Host{}
+	h.Report(Obs{Check: "web", Subject: "/mnt/\x1b[2Jx", Msg: "ok\x1b]0;pwned\x07\r\nFAKE\u009b31m\tdone", Detail: "a\x00b"})
+	o := h.Obs[0]
+	if o.Subject != "/mnt/[2Jx" || o.Msg != "ok]0;pwnedFAKE31m\tdone" || o.Detail != "ab" {
+		t.Errorf("got %q %q %q", o.Subject, o.Msg, o.Detail)
+	}
+}

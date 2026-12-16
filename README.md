@@ -77,7 +77,7 @@ vigia version
 Every command takes `--dir DIR` (default `$VIGIA_DIR`, else the current directory): the directory
 with `hosts.list`, `profiles.d/`, `checks.toml`, `watch.env` and `state.db`.
 
-`run` takes a single-instance lock (`DIR/.lock`, the same file the bash version used) and does
+`ack`, `unack`, `acks` and `import` refuse a directory without `hosts.list`. `run` takes a single-instance lock (`DIR/.lock`, the same file the bash version used) and does
 nothing inside the quiet window (`QUIET_START`–`QUIET_END`). `--dry-run` still updates
 `state.db`, as the bash `--dry-run` did: run it against a copy when comparing. `report` is
 read-only: run it from anywhere, any time.
@@ -176,9 +176,12 @@ Checks run after the built-ins, in file order.
   becomes a thread of posts of at most `MASTODON_MAX_CHARS`, never truncated).
 - **ntfy**: one message per event; urgent for a host down, a service or port, or a disk/inode at
   95% or more; high for load, memory and disks below 95%; recoveries at default priority.
-- Every request checks the HTTP status, verifies TLS and retries (ntfy and Kuma once; Mastodon
-  and Mattermost with goweb `notify`'s rules). A channel that fails does not stop the others,
-  and `run` exits 1.
+- The channels are goweb `notify`'s: every request checks the HTTP status, verifies TLS and
+  retries (the Kuma push once). ntfy and Mattermost need https. A channel that fails does not
+  stop the others, and `run` exits 1.
+- Measured text is made harmless before it is sent: "@" gets a zero-width space (no mention
+  but `MASTODON_TARGET`), Mattermost text has `<`, `>`, `&` escaped, control characters are
+  dropped, and HTTP checks never show a URL's userinfo or query string.
 - **Heartbeat**: with `VIGIA_KUMA_PUSH_URL`, every run (and every skipped run in the quiet window)
   pings an Uptime Kuma push monitor, `down` when a notification failed. Set the monitor's
   interval above the timer's period.
@@ -193,7 +196,7 @@ Plain `KEY=value` lines (read without a shell; anything that needs expansion is 
 | `MASTODON_URL`, `MASTODON_TOKEN`, `MASTODON_TARGET` | — | Mastodon DM channel (off when the token is empty) |
 | `MASTODON_MAX_CHARS` | `500` | post size for the thread |
 | `MATTERMOST_WEBHOOK` | — | incoming webhook, https (off when empty) |
-| `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | — | ntfy channel (off when the topic is empty) |
+| `NTFY_URL`, `NTFY_TOPIC`, `NTFY_TOKEN` | — | ntfy channel, https (off when the topic is empty) |
 | `DISK_PCT` / `DISK_INODE_PCT` | `85` | disk / inode threshold |
 | `MEM_PCT` / `MEM_MIN_DURATION` | `90` / `900` | memory threshold / hold (s) |
 | `LOAD_FACTOR` | `1.0` | factor over `nproc` |

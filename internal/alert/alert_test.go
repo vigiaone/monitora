@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -106,37 +105,52 @@ func TestSplit(t *testing.T) {
 	}
 }
 
-func TestNtfyPush(t *testing.T) {
-	Sleep = func(time.Duration) {}
-	var mu sync.Mutex
-	var got []*http.Request
-	var bodies []string
-	status := []int{502, 200}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		b, _ := io.ReadAll(r.Body)
-		got = append(got, r)
-		bodies = append(bodies, string(b))
-		w.WriteHeader(status[0])
-		status = status[1:]
-	}))
-	defer srv.Close()
-	n := &Ntfy{URL: srv.URL, Topic: "secret-topic", Token: "tok"}
-	p := NtfyFor("pt", evs[1])
-	if err := n.Push(context.Background(), p); err != nil {
-		t.Fatalf("push with one retry: %v", err)
+type fakeTransport struct{ got []notify.Message }
+
+func (f *fakeTransport) Send(_ context.Context, m notify.Message) error {
+	f.got = append(f.got, m)
+	return nil
+}
+
+// TestNtfyAdapter: the Push reaches goweb notify's ntfy as title, body, priority and tags.
+func TestNtfyAdapter(t *testing.T) {
+	f := &fakeTransport{}
+	p := notifyPusher{f}
+	if err := p.Push(context.Background(), NtfyFor("pt", evs[1])); err != nil {
+		t.Fatal(err)
 	}
-	if len(got) != 2 || got[1].URL.Path != "/secret-topic" || got[1].Header.Get("Priority") != "urgent" ||
-		got[1].Header.Get("Title") != "pve-1: disk /mnt/backup" || got[1].Header.Get("Authorization") != "Bearer tok" || bodies[1] != evs[1].Msg {
-		t.Errorf("request: %+v %q", got[len(got)-1].Header, bodies)
+	m := f.got[0]
+	if m.Subject != "pve-1: disk /mnt/backup" || m.Priority != "urgent" || len(m.Tags) != 1 || m.Tags[0] != "rotating_light" || m.Text != evs[1].Msg {
+		t.Errorf("message = %+v", m)
 	}
-	// a 4xx is not retried and the error does not carry the topic
-	status = []int{403, 200}
-	got = nil
-	err := n.Push(context.Background(), p)
-	if err == nil || strings.Contains(err.Error(), "secret-topic") || len(got) != 1 {
-		t.Errorf("403: err=%v requests=%d", err, len(got))
+	// the real transport refuses a plain-http server (the topic is a secret)
+	if err := NewNtfy("http://ntfy.example.org", "t", "").Push(context.Background(), Push{Body: "x"}); err == nil {
+		t.Error("http ntfy server accepted")
+	}
+}
+
+// TestNoMentionInjection: text measured on a host cannot mention anyone or form markup; only
+// the configured target is a real mention.
+func TestNoMentionInjection(t *testing.T) {
+	mm, masto := &fakeTransport{}, &fakeTransport{}
+	s := &Sender{Lang: "pt", Name: "watch-pt", Mattermost: mm, Mastodon: masto, MastodonTarget: "someone", MastodonLimit: 500}
+	bad := []Event{{Kind: New, Label: "web-1", Check: "web", Subject: "/mnt/@all", Msg: "falhou: @channel @here @admin@evil.example <!channel> <https://x|y> & co"}}
+	if err := s.Send(context.Background(), at, bad); err != nil {
+		t.Fatal(err)
+	}
+	post := masto.got[0].Text
+	if !strings.HasPrefix(post, "@someone 🚨") {
+		t.Errorf("target mention lost: %q", post)
+	}
+	if n := strings.Count(post, "@") - strings.Count(post, "@\u200b"); n != 1 {
+		t.Errorf("mastodon post has %d live mentions, want only the target: %q", n, post)
+	}
+	text := mm.got[0].Text
+	if strings.Contains(strings.ReplaceAll(text, "@\u200b", ""), "@") {
+		t.Errorf("mattermost text has a live @: %q", text)
+	}
+	if strings.ContainsAny(text, "<>") || !strings.Contains(text, "&lt;!channel&gt;") || !strings.Contains(text, "&amp; co") {
+		t.Errorf("mattermost markup not escaped: %q", text)
 	}
 }
 
