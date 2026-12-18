@@ -1,6 +1,6 @@
 # 0003. A read-only API, tokens only, served apart from the run
 
-- Status: Accepted
+- Status: Accepted (amended by 0006: with the panel on, a sign-in and three writes)
 - Date: 2026-12-16
 
 ## Context

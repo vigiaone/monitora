@@ -3,6 +3,19 @@
 All notable changes to vigia (the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.4.0 — 2026-12-18
+
+### Added
+- **The panel** (`vigia serve` with `VIGIA_BASE_URL`): the fleet now, hosts, states with
+  filters, acks, checks and the configuration's source, in pt and en, in the look of the
+  family. Sign-in is the family's (local accounts with `vigia user`, or OIDC/Mastodon).
+- **Ack, remove an ack and "Run now"** from the panel (editors) and from the API with scoped
+  tokens: `POST /api/v1/acks`, `DELETE /api/v1/acks/{key}` (`acks:write`), `POST /api/v1/runs`
+  (`runs:write`). What vigia.yaml holds stays read-only. Who acted is kept and logged.
+- `vigia run --if-requested`, for a minute timer: runs only when a run was asked for, silent
+  otherwise. A requested run ignores the quiet window; the last run says who asked.
+- Release notes at `/release-notes`.
+
 ## 2.3.0 — 2026-12-18
 
 ### Added

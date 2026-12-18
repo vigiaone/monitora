@@ -1,0 +1,76 @@
+{{define "head"}}<!doctype html>
+<html lang="{{.Lang}}" data-family="{{.Family}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{.T.title}}</title>
+<link rel="stylesheet" href="/assets/style.css?v={{.Version}}">
+<link rel="stylesheet" href="/assets/vigia.css?v={{.Version}}">
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <a class="brand" href="/"><span class="bubble"></span>vigia</a>
+  <nav class="toplinks">
+    {{if .User}}<a class="toggle" href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>{{.T.nav_overview}}</a>
+    <a class="toggle" href="/hosts"{{if eq .Path "/hosts"}} aria-current="page"{{end}}>{{.T.nav_hosts}}</a>
+    <a class="toggle" href="/states"{{if eq .Path "/states"}} aria-current="page"{{end}}>{{.T.nav_states}}</a>
+    <a class="toggle" href="/acks"{{if eq .Path "/acks"}} aria-current="page"{{end}}>{{.T.nav_acks}}</a>
+    <a class="toggle" href="/checks"{{if eq .Path "/checks"}} aria-current="page"{{end}}>{{.T.nav_checks}}</a>
+    <a class="toggle" href="/config"{{if eq .Path "/config"}} aria-current="page"{{end}}>{{.T.nav_config}}</a>{{end}}
+    <span class="langsel"><a href="?lang=pt"{{if eq .Lang "pt"}} aria-current="true"{{end}}>PT</a>·<a href="?lang=en"{{if eq .Lang "en"}} aria-current="true"{{end}}>EN</a></span>
+  </nav>
+</header>
+<main>
+{{if .Flash}}<p class="flash{{if .FlashBad}} bad{{end}}" role="status">{{index .T .Flash}}</p>{{end}}
+{{end}}
+
+{{define "foot"}}</main>
+<footer>
+  <a href="/release-notes">vigia {{.Version}}</a> ·
+  <a href="https://gitlab.gutocarvalho.net/open/gcn/vigia">{{.T.source}}</a> ·
+  {{.T.part_of}} <a href="https://gutocarvalho.net">gutocarvalho.net</a>
+  · {{if .User}}{{.T.signed_in_as}} {{.User.Name}} <form class="inline" method="post" action="/logout">{{.CSRF}}<button class="linkish" type="submit">{{.T.sign_out}}</button></form>{{else}}<a href="/login">{{.T.sign_in}}</a>{{end}}
+</footer>
+</div>
+</body>
+</html>
+{{end}}
+
+{{/* The ack column of a state row: the ack, the file lock, or (editors) the forms. */}}
+{{define "ackcell"}}{{$p := .P}}{{with .S}}
+  {{if .Ack}}<span class="pill info">{{.Ack}}</span>{{if .AckUntil}} <small>{{$p.T.until}} {{.AckUntil}}</small>{{end}}
+    {{if .AckFile}} <span class="pill" title="{{$p.T.file_lock_title}}">vigia.yaml</span>
+    {{else if $p.Editor}} <form class="inline" method="post" action="/unack">{{$p.CSRF}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="next" value="{{$p.Next}}"><button class="btn secondary compact" type="submit">{{$p.T.unack}}</button></form>{{end}}
+  {{else if and $p.Editor (ne .State "OK")}}
+    <form class="ackform" method="post" action="/ack">{{$p.CSRF}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="next" value="{{$p.Next}}">
+      <label class="sr" for="m-{{.Key}}">{{$p.T.ack_mode}}</label>
+      <select id="m-{{.Key}}" name="mode"><option value="mute">{{$p.T.mode_mute}}</option><option value="daily">{{$p.T.mode_daily}}</option><option value="weekly">{{$p.T.mode_weekly}}</option><option value="hourly">{{$p.T.mode_hourly}}</option></select>
+      <label class="sr" for="f-{{.Key}}">{{$p.T.ack_for}}</label>
+      <select id="f-{{.Key}}" name="for">{{range $p.Durations}}<option value="{{.}}">{{if .}}{{.}}{{else}}{{$p.T.ack_forever}}{{end}}</option>{{end}}</select>
+      <button class="btn compact" type="submit">{{$p.T.ack}}</button>
+    </form>
+  {{else}}—{{end}}
+{{end}}{{end}}
+
+{{define "statetable"}}{{$p := .P}}<div class="card table">
+<table>
+  <thead><tr><th>{{$p.T.col_host}}</th><th>{{$p.T.col_check}}</th><th>{{$p.T.col_subject}}</th><th>{{$p.T.col_state}}</th><th>{{$p.T.col_since}}</th><th>{{$p.T.col_ack}}</th></tr></thead>
+  <tbody>{{range .Rows}}<tr>
+    <td><a href="/states?host={{.Host}}">{{.Host}}</a></td><td>{{.Check}}</td><td class="mono">{{.Subject}}</td>
+    <td><span class="pill {{stateClass .State}}">{{index $p.T (printf "state_%s" .State)}}</span></td>
+    <td>{{.Since}}</td>
+    <td>{{template "ackcell" (dict "P" $p "S" .)}}</td>
+  </tr>{{end}}</tbody>
+</table>
+</div>{{end}}
+
+{{define "legend"}}<div class="cat"><h2>{{.T.legend}}</h2><div class="rule"></div></div>
+<dl class="legend">
+  <div><dt><span class="pill danger">{{.T.state_ALERTING}}</span></dt><dd>{{.T.legend_alerting}}</dd></div>
+  <div><dt><span class="pill warn">{{.T.state_PENDING}}</span></dt><dd>{{.T.legend_pending}}</dd></div>
+  <div><dt><span class="pill ok">{{.T.state_OK}}</span></dt><dd>{{.T.legend_ok}}</dd></div>
+  <div><dt><span class="pill info">{{.T.mode_mute}}</span></dt><dd>{{.T.legend_ack}}</dd></div>
+  <div><dt><span class="pill">vigia.yaml</span></dt><dd>{{.T.legend_file}}</dd></div>
+</dl>{{end}}

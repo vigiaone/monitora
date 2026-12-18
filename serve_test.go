@@ -103,7 +103,9 @@ func apiGet(t *testing.T, url, tok string) (int, map[string]any) {
 // openapi.yaml lists exactly the routes served; everything but the document needs a token.
 func TestAPIContract(t *testing.T) {
 	ts, s, _ := apiWorld(t)
-	if d := api.CheckSpec(openapiDoc, s.routes(http.NewServeMux()).Routes()); len(d) > 0 {
+	// without the panel the three writes are not served (TestAPIContractWithPanel: all are)
+	d := api.CheckSpec(openapiDoc, s.routes(http.NewServeMux()).Routes())
+	if strings.Join(d, "\n") != "not served: DELETE /api/v1/acks/{key}\nnot served: POST /api/v1/acks\nnot served: POST /api/v1/runs" {
 		t.Fatalf("openapi.yaml and the routes differ:\n%s", strings.Join(d, "\n"))
 	}
 	if code, v := apiGet(t, ts.URL+"/api/v1/openapi.json", ""); code != 200 || v["openapi"] != "3.1.0" {

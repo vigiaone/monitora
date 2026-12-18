@@ -1,0 +1,12 @@
+{{template "head" .}}{{$p := .}}{{with .Data}}
+<section class="hero">
+  <p class="kicker">gutocarvalho.net · vigia</p>
+  <h1>{{if .Host}}{{.Host}}{{else}}{{$p.T.states_title}}{{end}}</h1>
+  <p class="lede">{{$p.T.states_lede}}</p>
+</section>
+<nav class="filters" aria-label="{{$p.T.col_state}}">{{range .Filters}}<a class="toggle" href="{{.Href}}"{{if .On}} aria-current="page"{{end}}>{{.Label}}</a> {{end}}{{if .Host}}<a class="toggle" href="/states">{{$p.T.all_hosts}}</a>{{end}}</nav>
+{{if .States}}{{template "statetable" (dict "P" $p "Rows" .States)}}{{if .More}}<p class="dim">{{$p.T.states_more}}</p>{{end}}
+{{else}}<div class="card"><p>{{$p.T.no_states}}</p></div>{{end}}
+{{end}}
+{{template "legend" .}}
+{{template "foot" .}}

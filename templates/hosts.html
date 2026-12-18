@@ -1,0 +1,19 @@
+{{template "head" .}}{{$p := .}}{{with .Data}}
+<section class="hero">
+  <p class="kicker">gutocarvalho.net · vigia</p>
+  <h1>{{$p.T.hosts_title}}</h1>
+  <p class="lede">{{if .FromFile}}{{$p.T.hosts_lede_file}}{{else}}{{$p.T.hosts_lede_legacy}}{{end}}</p>
+</section>
+<div class="card table">
+<table>
+  <thead><tr><th>{{$p.T.col_host}}</th><th>{{$p.T.col_alias}}</th><th>{{$p.T.col_profile}}</th><th>{{$p.T.col_state}}</th><th>{{$p.T.col_problems}}</th><th>{{$p.T.col_keys}}</th></tr></thead>
+  <tbody>{{range .Hosts}}<tr>
+    <td><a href="{{.Link}}">{{.Label}}</a></td><td class="mono">{{.Alias}}</td><td>{{.Profile}}</td>
+    <td><span class="pill {{stateClass .State}}">{{index $p.T (printf "state_%s" .State)}}</span></td>
+    <td>{{.Problems}}</td><td>{{.Keys}}</td>
+  </tr>{{end}}</tbody>
+</table>
+</div>
+{{end}}
+{{template "legend" .}}
+{{template "foot" .}}

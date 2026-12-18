@@ -1,0 +1,382 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+)
+
+// panelWorld is apiWorld's fleet behind the panel: a TLS server, a local account at level
+// (signed in through the real form) and its client. anon follows no redirect.
+type panelWorld struct {
+	ts          *httptest.Server
+	s           *server
+	user, anon  *http.Client
+	readToken   string
+	dir, dbPath string
+}
+
+func newPanelWorld(t *testing.T, level string) *panelWorld {
+	t.Helper()
+	_, base, readTok := apiWorld(t)
+	dir := base.app.cfg.Dir
+	ts := httptest.NewUnstartedServer(nil)
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+	env := []string{"VIGIA_LANG=en", "VIGIA_DB=" + base.app.cfg.DB, "VIGIA_BASE_URL=" + ts.URL, "VIGIA_AUTH=local",
+		"VIGIA_SECRET=" + strings.Repeat("s", 32), "VIGIA_AUTH_KEY=" + strings.Repeat("k", 32), "VIGIA_TOTP_LEVEL=off"}
+	cfg, err := config.Load(dir, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := auth.LocalFromEnv("VIGIA", cfg.Get, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.RunCLI(l.Store, []string{"add", "ana", level, "--password-stdin"}, strings.NewReader("a good long password\n"), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}
+	s, err := a.newServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.auth == nil {
+		t.Fatal("no sign-in with VIGIA_BASE_URL set")
+	}
+	ts.Config.Handler = s.handler()
+	jar, _ := cookiejar.New(nil)
+	user := ts.Client()
+	user.Jar = jar
+	anon := &http.Client{Transport: ts.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	w := &panelWorld{ts: ts, s: s, user: user, anon: anon, readToken: readTok, dir: dir, dbPath: cfg.DB}
+	res := w.post(t, user, "/login", url.Values{"name": {"ana"}, "password": {"a good long password"}, "next": {"/"}})
+	if res.StatusCode != 200 {
+		t.Fatalf("sign-in: %d", res.StatusCode)
+	}
+	return w
+}
+
+func (w *panelWorld) get(t *testing.T, c *http.Client, path string) (*http.Response, string) {
+	t.Helper()
+	res, err := c.Get(w.ts.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res, string(b)
+}
+
+func (w *panelWorld) post(t *testing.T, c *http.Client, path string, v url.Values) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, w.ts.URL+path, strings.NewReader(v.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, res.Body)
+	res.Body.Close()
+	return res
+}
+
+var csrfRE = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+
+// form posts a page's form: it reads the CSRF field from the page first, as a browser would.
+func (w *panelWorld) form(t *testing.T, page, action string, v url.Values) *http.Response {
+	t.Helper()
+	_, body := w.get(t, w.user, page)
+	m := csrfRE.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("%s has no CSRF field:\n%s", page, body)
+	}
+	v.Set("csrf", m[1])
+	return w.post(t, w.user, action, v)
+}
+
+func (w *panelWorld) store(t *testing.T) *state.Store {
+	t.Helper()
+	st, err := state.Open(w.dbPath, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
+
+// TestPanelNeedsSignIn: every page but the assets, release notes and health needs a session.
+func TestPanelNeedsSignIn(t *testing.T) {
+	w := newPanelWorld(t, "viewer")
+	for _, p := range []string{"/", "/hosts", "/states", "/states?host=web", "/acks", "/checks", "/config"} {
+		res, _ := w.get(t, w.anon, p)
+		if res.StatusCode != http.StatusFound || !strings.HasPrefix(res.Header.Get("Location"), "/login") {
+			t.Errorf("%s signed out: %d %s", p, res.StatusCode, res.Header.Get("Location"))
+		}
+	}
+	for _, p := range []string{"/assets/style.css", "/assets/vigia.css", "/release-notes", "/release-notes.json", "/healthz", "/login", "/robots.txt"} {
+		if res, _ := w.get(t, w.anon, p); res.StatusCode != 200 {
+			t.Errorf("%s signed out: %d", p, res.StatusCode)
+		}
+	}
+	if res := w.post(t, w.anon, "/run", url.Values{}); res.StatusCode == http.StatusSeeOther && strings.Contains(res.Header.Get("Location"), "requested") {
+		t.Error("an anonymous POST requested a run")
+	}
+}
+
+// TestPanelPages: every page renders for a viewer, in both languages, with the family's
+// headers and nothing inline; a viewer sees no forms and cannot post.
+func TestPanelPages(t *testing.T) {
+	w := newPanelWorld(t, "viewer")
+	inline := regexp.MustCompile(`(?i)<script|style=|\son[a-z]+=`)
+	for _, lang := range []string{"pt", "en"} {
+		for _, p := range []string{"/", "/hosts", "/states", "/states?host=web&state=ALERTING", "/acks", "/checks", "/config", "/release-notes", "/nope"} {
+			res, body := w.get(t, w.user, p+map[bool]string{true: "&", false: "?"}[strings.Contains(p, "?")]+"lang="+lang)
+			want := 200
+			if p == "/nope" {
+				want = 404
+			}
+			if res.StatusCode != want {
+				t.Errorf("%s %s: %d", lang, p, res.StatusCode)
+			}
+			if csp := res.Header.Get("Content-Security-Policy"); !strings.HasPrefix(csp, "default-src 'none'") || strings.Contains(csp, "unsafe") {
+				t.Errorf("%s CSP %q", p, csp)
+			}
+			if inline.MatchString(body) {
+				t.Errorf("%s has something inline", p)
+			}
+			if !strings.Contains(body, `<html lang="`+lang+`" data-family="gcn">`) || !strings.Contains(body, "vigia "+version) {
+				t.Errorf("%s %s: not the family's page", lang, p)
+			}
+			if strings.Contains(body, `action="/ack"`) || strings.Contains(body, `action="/run"`) {
+				t.Errorf("%s: a viewer sees an editor's form", p)
+			}
+		}
+	}
+	_, body := w.get(t, w.user, "/?lang=en")
+	for _, want := range []string{"alerting", ">web<", "/", ">db<", "muted"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+	if res := w.post(t, w.user, "/run", url.Values{}); res.StatusCode != http.StatusForbidden {
+		t.Errorf("viewer POST /run: %d", res.StatusCode)
+	}
+	if _, ok, _ := w.store(t).GetRunRequest(); ok {
+		t.Error("a viewer requested a run")
+	}
+}
+
+// TestPanelEditorActs: an editor acks a stored key (who is kept), removes it, cannot touch the
+// file's ack or a key that does not exist, and asks for a run once.
+func TestPanelEditorActs(t *testing.T) {
+	w := newPanelWorld(t, "editor")
+	_ = os.WriteFile(filepath.Join(w.dir, "vigia.yaml"), []byte("hosts:\n  - {alias: web-1, label: web}\n  - {alias: db-1, label: db}\nacks:\n  - {host: db, check: load, subject: load15}\n"), 0o600)
+	w.s.app.filePath = filepath.Join(w.dir, "vigia.yaml")
+	key := state.Key("web", "disk", "/")
+	loc := func(res *http.Response) string { return res.Header.Get("Location") }
+	noFollow := func() {
+		w.user.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	noFollow()
+
+	if res := w.form(t, "/", "/ack", url.Values{"key": {key}, "mode": {"daily"}, "for": {"7d"}, "next": {"/states?host=web"}}); loc(res) != "/states?host=web&msg=acked" {
+		t.Fatalf("ack: %d %s", res.StatusCode, loc(res))
+	}
+	a, err := w.store(t).Ack(key)
+	if err != nil || a == nil || a.Renotify != "86400" || a.Until == 0 || !strings.HasSuffix(a.Created, "panel:ana") || a.Label != "web" {
+		t.Fatalf("stored ack: %+v %v", a, err)
+	}
+	if _, body := w.get(t, w.user, "/states?host=web&msg=acked&lang=en"); !strings.Contains(body, "Ack saved.") || !strings.Contains(body, "daily reminder") {
+		t.Error("ack not shown")
+	}
+	for name, v := range map[string]url.Values{
+		"err-gone":  {"key": {state.Key("web", "disk", "/nope")}, "mode": {"mute"}},
+		"err-file":  {"key": {state.Key("db", "load", "load15")}, "mode": {"mute"}},
+		"err-input": {"key": {key}, "mode": {"forever"}},
+	} {
+		v.Set("next", "/")
+		if res := w.form(t, "/", "/ack", v); loc(res) != "/?msg="+name {
+			t.Errorf("%s: %s", name, loc(res))
+		}
+	}
+	if res := w.form(t, "/acks", "/unack", url.Values{"key": {state.Key("db", "load", "load15")}, "next": {"/acks"}}); loc(res) != "/acks?msg=err-file" {
+		t.Errorf("unack of the file's: %s", loc(res))
+	}
+	if res := w.form(t, "/acks", "/unack", url.Values{"key": {key}, "next": {"//evil.example/x"}}); loc(res) != "/?msg=unacked" {
+		t.Errorf("unack (and an off-site next): %s", loc(res))
+	}
+	if a, _ := w.store(t).Ack(key); a != nil {
+		t.Error("ack not removed")
+	}
+	if res := w.form(t, "/", "/run", url.Values{"next": {"/"}}); loc(res) != "/?msg=requested" {
+		t.Errorf("run: %s", loc(res))
+	}
+	if res := w.form(t, "/", "/run", url.Values{"next": {"/"}}); loc(res) != "/?msg=waiting" {
+		t.Errorf("second run: %s", loc(res))
+	}
+	if rr, ok, _ := w.store(t).GetRunRequest(); !ok || rr.By != "panel:ana" {
+		t.Errorf("request: %+v %v", rr, ok)
+	}
+	if _, body := w.get(t, w.user, "/?lang=en"); !strings.Contains(body, "run requested by panel:ana") {
+		t.Error("waiting request not shown")
+	}
+	// a POST from another site is refused (goweb: Sec-Fetch-Site, or the form field)
+	for _, site := range []string{"cross-site", ""} {
+		req, _ := http.NewRequest(http.MethodPost, w.ts.URL+"/unack", strings.NewReader("key="+key))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if site != "" {
+			req.Header.Set("Sec-Fetch-Site", site)
+		}
+		res, err := w.user.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusForbidden {
+			t.Errorf("POST with Sec-Fetch-Site %q and no CSRF field: %d", site, res.StatusCode)
+		}
+	}
+}
+
+func apiCall(t *testing.T, c *http.Client, method, u, tok, body string) int {
+	t.Helper()
+	req, _ := http.NewRequest(method, u, strings.NewReader(body))
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, res.Body)
+	res.Body.Close()
+	return res.StatusCode
+}
+
+// TestAPIWritesNeedScope: writes need a token with the scope; a read token, a session or the
+// wrong scope never write. The file's ack is 409, an unknown key 404.
+func TestAPIWritesNeedScope(t *testing.T) {
+	w := newPanelWorld(t, "editor")
+	_ = os.WriteFile(filepath.Join(w.dir, "vigia.yaml"), []byte("hosts:\n  - {alias: web-1, label: web}\n  - {alias: db-1, label: db}\nacks:\n  - {host: db, check: load, subject: load15}\n"), 0o600)
+	w.s.app.filePath = filepath.Join(w.dir, "vigia.yaml")
+	acksOnly, _, err := w.s.tk.CreateScoped("bot-acks", "test", 0, []string{scopeAcks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runsOnly, _, err := w.s.tk.CreateScoped("bot-runs", "test", 0, []string{scopeRuns})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := w.ts.Client()
+	u := w.ts.URL + "/api/v1"
+	key := state.Key("web", "disk", "/")
+	ack := `{"key":"` + key + `","mode":"weekly","for":"2d"}`
+	for name, tok := range map[string]string{"no token": "", "read token": w.readToken, "wrong scope": runsOnly} {
+		if code := apiCall(t, c, "POST", u+"/acks", tok, ack); code != 401 && code != 403 {
+			t.Errorf("%s POST /acks: %d", name, code)
+		}
+	}
+	// a signed-in session is not a token
+	if code := apiCall(t, w.user, "POST", u+"/runs", "", ""); code != 401 && code != 403 {
+		t.Errorf("session POST /runs: %d", code)
+	}
+	if code := apiCall(t, c, "POST", u+"/runs", acksOnly, ""); code != 403 {
+		t.Errorf("acks token POST /runs: %d", code)
+	}
+	if _, ok, _ := w.store(t).GetRunRequest(); ok {
+		t.Fatal("a refused call requested a run")
+	}
+	if code := apiCall(t, c, "POST", u+"/acks", acksOnly, ack); code != 201 {
+		t.Fatalf("POST /acks: %d", code)
+	}
+	if a, _ := w.store(t).Ack(key); a == nil || a.Renotify != "604800" || !strings.HasSuffix(a.Created, "token:bot-acks") {
+		t.Errorf("stored: %+v", a)
+	}
+	for body, want := range map[string]int{
+		`{"key":"` + state.Key("web", "disk", "/x") + `"}`:    404,
+		`{"key":"` + state.Key("db", "load", "load15") + `"}`: 409,
+		`{"key":"../../etc"}`:                                 400,
+		`{"key":"` + key + `","mode":"never"}`:                400,
+		`{"key":"` + key + `","extra":1}`:                     400,
+	} {
+		if code := apiCall(t, c, "POST", u+"/acks", acksOnly, body); code != want {
+			t.Errorf("POST /acks %s: %d, want %d", body, code, want)
+		}
+	}
+	if code := apiCall(t, c, "DELETE", u+"/acks/"+state.Key("db", "load", "load15"), acksOnly, ""); code != 409 {
+		t.Errorf("DELETE the file's ack: %d", code)
+	}
+	if code := apiCall(t, c, "DELETE", u+"/acks/"+key, acksOnly, ""); code != 204 {
+		t.Errorf("DELETE: %d", code)
+	}
+	if code := apiCall(t, c, "DELETE", u+"/acks/"+key, acksOnly, ""); code != 404 {
+		t.Errorf("DELETE again: %d", code)
+	}
+	if code := apiCall(t, c, "POST", u+"/runs", runsOnly, ""); code != 202 {
+		t.Errorf("POST /runs: %d", code)
+	}
+	if rr, ok, _ := w.store(t).GetRunRequest(); !ok || rr.By != "token:bot-runs" {
+		t.Errorf("request: %+v", rr)
+	}
+}
+
+// Without the panel (no VIGIA_BASE_URL) serve has no write route at all.
+func TestNoWritesWithoutPanel(t *testing.T) {
+	ts, _, tok := apiWorld(t)
+	if code := apiCall(t, http.DefaultClient, "POST", ts.URL+"/api/v1/runs", tok, ""); code == 202 {
+		t.Error("a write without the panel")
+	}
+}
+
+func TestAPIContractWithPanel(t *testing.T) {
+	w := newPanelWorld(t, "editor")
+	if d := api.CheckSpec(openapiDoc, w.s.routes(http.NewServeMux()).Routes()); len(d) > 0 {
+		t.Fatalf("openapi.yaml and the routes differ:\n%s", strings.Join(d, "\n"))
+	}
+}
+
+func TestPanelTextsInBothLanguages(t *testing.T) {
+	for k, v := range panelT["pt"] {
+		if panelT["en"][k] == "" || v == "" {
+			t.Errorf("%s missing or empty in a language", k)
+		}
+	}
+	for k := range panelT["en"] {
+		if panelT["pt"][k] == "" {
+			t.Errorf("%s missing in pt", k)
+		}
+	}
+	for _, f := range flashes {
+		if panelT["pt"][f] == "" {
+			t.Errorf("flash %s has no text", f)
+		}
+	}
+	// every {{.T.x}} and {{$p.T.x}} in the templates exists
+	ref := regexp.MustCompile(`\.T\.([a-z_A-Z]+)`)
+	ents, _ := templateFS.ReadDir("templates")
+	for _, e := range ents {
+		b, _ := templateFS.ReadFile("templates/" + e.Name())
+		for _, m := range ref.FindAllStringSubmatch(string(b), -1) {
+			if panelT["pt"][m[1]] == "" {
+				t.Errorf("%s uses T.%s, which has no text", e.Name(), m[1])
+			}
+		}
+	}
+}

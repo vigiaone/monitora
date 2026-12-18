@@ -11,11 +11,12 @@ A Go fleet watcher run from a timer (every ~20 min) on a runner host. It reads a
 `qm guest exec`), keeps a state per host+check+subject in PostgreSQL or SQLite, and notifies (Mastodon DM,
 Mattermost, ntfy) only when a state changes, plus periodic reminders.
 
-`vigia serve` (2.1) is the read-only API under `/api/v1` (goweb's API standard): it reads the
-state `run` stored and never measures, writes or sends. The Bash version (`watch.sh`,
+`vigia serve` (2.1) is the API under `/api/v1` (goweb's API standard): it reads the state
+`run` stored and never measures or sends. With `VIGIA_BASE_URL` (2.4) it adds the panel behind
+goweb's sign-in and three writes (ack, unack, run now; decision 0006). The Bash version (`watch.sh`,
 `lib/common.sh`, `checks.d/`) stays one more release as the oracle for the state-machine test.
-Still not built: a `worker` on goweb `jobs` and a read-only panel (`sweep.Collect` and
-`sweep.Apply` are the seams they will call).
+Still not built: a `worker` on goweb `jobs` (`sweep.Collect` and `sweep.Apply` are the seams it
+will call).
 
 ## Commands
 
@@ -35,8 +36,11 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
 
 | Path | What it holds |
 |---|---|
-| `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token, lock, quiet window, logging, heartbeat, the last run for the API |
-| `serve.go` | `vigia serve`: the read-only API on goweb's `api.Router` behind `auth.RequireBearer` (tokens only) |
+| `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token/user, lock, quiet window, logging, heartbeat, the last run for the API |
+| `serve.go` | `vigia serve`: the API's reads on goweb's `api.Router` behind `auth.RequireBearer`, headers, the server; `newServer` turns the panel on |
+| `panel.go`, `panel_i18n.go`, `templates/`, `assets/` | the panel: pages, language, every page text in pt and en; `assets/style.css`, `assets/fonts/` and `VISUAL.md` are open/gcn/ui's copies (never edited here), `assets/vigia.css` is ours |
+| `actions.go`, `api_write.go` | the three writes (ack, unack, run request), shared by the panel and the API (`acks:write`, `runs:write`) |
+| `internal/relnotes` | copy of open/gcn/relnotes (its `sync.sh`, never by hand): `/release-notes` |
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `Dockerfile` | the image, `serve` only (`run` needs the operator's ssh keys and stays on the host) |
 | `internal/config` | defaults < env < `watch.env` < `vigia.yaml` < profile; `watch.env` and profiles parsed without a shell |
@@ -83,10 +87,15 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
     defangs "@" and escapes Mattermost markup; URLs shown in messages go through `RedactURL`.
     Keep those three where they are (`TestNoMentionInjection`, `TestControlCharsStripped`,
     `TestHTTPSecretsStayOut`).
-11. **The API only reads.** `serve` opens the store read-only (per request on SQLite, one
-    read-only pool on PostgreSQL), never takes the lock,
-    never deletes an expired ack (`Active`, never `ActiveAck`), holds no secret and needs no
-    `watch.env`. Every route needs a token (`TestAPIContract`); URLs go through `RedactURL`.
+11. **serve reads, and writes only three things** (decision 0006). Reads use the read-only
+    store (per request on SQLite, one read-only pool on PostgreSQL) and never delete an expired
+    ack (`Active`, never `ActiveAck`). The only writes are `actions.go`'s: ack a key the state
+    has, remove a database ack, store a run request; the panel and the API call the same
+    functions. serve never takes the lock, measures or sends, holds no channel token or ssh key
+    and needs no `watch.env`. Every `/api/` route needs a token (`TestAPIContract`,
+    `TestAPIContractWithPanel`); a write needs its scope, never a session
+    (`TestAPIWritesNeedScope`); every page needs a session (`TestPanelNeedsSignIn`), every POST
+    goweb's CSRF, and editor level. URLs go through `RedactURL`.
 12. **SQL is written once for both databases** (decision 0004): `?` placeholders through
     `s.q`, nothing SQLite-only, lists sorted in Go (the two collate differently), a new
     PostgreSQL table or column is a new migration in `pgMigrations`. Run the tests on both:
@@ -97,7 +106,10 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
 14. **The file wins and is read-only** (decision 0005): its acks are never deleted by a
     recovery, `unack` or the API (`TestRunFromYAML`); `config import` never renames a label
     (`TestConfigImportReadsTheSame`).
-15. Code, comments, commits and the README in English.
+15. **The panel is the family's look** (VISUAL.md, open/gcn/ui's `check.sh` passes): pt and en
+    for every text (`TestPanelTextsInBothLanguages`), nothing inline, strict CSP
+    (`TestPanelPages`), what the file holds shown locked.
+16. Code, comments, commits and the README in English.
 
 ## Releasing
 

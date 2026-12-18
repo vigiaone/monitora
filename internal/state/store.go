@@ -414,6 +414,75 @@ type LastRun struct {
 	Events     int    `json:"events"`
 	DurationMS int64  `json:"duration_ms"`
 	Run        int64  `json:"run"`
+	// RequestedBy: the run was asked for from the panel or the API (who), not the timer
+	RequestedBy string `json:"requested_by,omitempty"`
+}
+
+// RunRequest is a person's or a token's request for a run now (decision 0006). There is at
+// most one: asking again while one waits returns it.
+type RunRequest struct {
+	At int64  `json:"at"`
+	By string `json:"by"`
+}
+
+// RequestRun stores a request unless one already waits; it returns the waiting one and
+// whether this call made it.
+func (s *Store) RequestRun(by string, at int64) (RunRequest, bool, error) {
+	b, err := json.Marshal(RunRequest{At: at, By: by})
+	if err != nil {
+		return RunRequest{}, false, err
+	}
+	res, err := s.DB.Exec(s.q(`INSERT INTO meta(k, v) VALUES('run_request', ?) ON CONFLICT(k) DO NOTHING`), string(b))
+	if err != nil {
+		return RunRequest{}, false, err
+	}
+	n, _ := res.RowsAffected()
+	rr, ok, err := s.GetRunRequest()
+	if err != nil || !ok {
+		return RunRequest{}, false, fmt.Errorf("run request: not stored (%v)", err)
+	}
+	return rr, n == 1, nil
+}
+
+// GetRunRequest returns the waiting request, if any.
+func (s *Store) GetRunRequest() (RunRequest, bool, error) {
+	var v string
+	err := s.DB.QueryRow(s.q(`SELECT v FROM meta WHERE k='run_request'`)).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) || s.empty(err) {
+		return RunRequest{}, false, nil
+	}
+	if err != nil {
+		return RunRequest{}, false, err
+	}
+	var rr RunRequest
+	if err := json.Unmarshal([]byte(v), &rr); err != nil {
+		return RunRequest{}, false, err
+	}
+	return rr, true, nil
+}
+
+// TakeRunRequest removes the waiting request and returns it: the run that starts now answers
+// it (a request made while this run is measuring waits for the next one).
+func (s *Store) TakeRunRequest() (RunRequest, bool, error) {
+	rr, ok, err := s.GetRunRequest()
+	if err != nil || !ok {
+		return rr, ok, err
+	}
+	if _, err := s.DB.Exec(s.q(`DELETE FROM meta WHERE k='run_request'`)); err != nil {
+		return RunRequest{}, false, err
+	}
+	return rr, true, nil
+}
+
+// Row returns one stored key, if there is one.
+func (s *Store) Row(key string) (Row, bool, error) {
+	var r Row
+	err := s.DB.QueryRow(s.q(`SELECT key, COALESCE(label, ''), COALESCE(check_name, ''), COALESCE(subject, ''),
+		state, since, last_notify, last_seen FROM state WHERE key=?`), key).Scan(&r.Key, &r.Label, &r.Check, &r.Subject, &r.State, &r.Since, &r.LastNotify, &r.LastSeen)
+	if errors.Is(err, sql.ErrNoRows) || s.empty(err) {
+		return Row{}, false, nil
+	}
+	return r, err == nil, err
 }
 
 // SetLastRun records the run (in meta, as JSON).

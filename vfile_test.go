@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/vfile"
 )
 
@@ -262,5 +263,50 @@ func TestConfigRefusedStillAlerts(t *testing.T) {
 	}
 	if k := kuma(); k[len(k)-1] != "down" {
 		t.Errorf("kuma: %v", k)
+	}
+}
+
+// TestRunIfRequested: the minute timer (`run --if-requested`) is silent with no request (no
+// log, no heartbeat, no last run); with one it runs even inside the quiet window, records who
+// asked, and consumes the request.
+func TestRunIfRequested(t *testing.T) {
+	healthy := true
+	srv, masto, kuma := fakeMasto(t, &healthy)
+	dir := yamlDir(t, srv.URL)
+	_ = os.WriteFile(filepath.Join(dir, "vigia.yaml"), []byte(strings.Replace(yamlBody(srv.URL, ""),
+		"settings: {label: test-watch}", `settings: {label: test-watch, quiet: {from: "00:00", to: "23:59"}}`, 1)), 0o600)
+	if out, code := cli(t, dir, "run", "--if-requested"); code != 0 || out != "" {
+		t.Fatalf("no request: %d %q", code, out)
+	}
+	if len(kuma()) != 0 || len(masto()) != 0 {
+		t.Fatalf("no request still sent: %v %v", kuma(), masto())
+	}
+	target := os.Getenv("VIGIA_DB")
+	if target == "" {
+		target = filepath.Join(dir, "state.db")
+	}
+	st, err := state.Open(target, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, ok, _ := st.GetLastRun(); ok {
+		t.Fatal("a last run without a run")
+	}
+	if _, created, err := st.RequestRun("panel:ana", time.Now().Unix()); err != nil || !created {
+		t.Fatal(err)
+	}
+	if out, code := cli(t, dir, "run", "--if-requested", "--claude-fmt"); code != 0 || !strings.Contains(out, "STATE|runner|web|http|OK") {
+		t.Fatalf("requested run: %d\n%s", code, out)
+	}
+	if lr, ok, _ := st.GetLastRun(); !ok || lr.RequestedBy != "panel:ana" || lr.Status != "ok" {
+		t.Errorf("last run: %+v", lr)
+	}
+	if _, ok, _ := st.GetRunRequest(); ok {
+		t.Error("request not consumed")
+	}
+	// the regular run inside the quiet window stays quiet
+	if out, code := cli(t, dir, "run", "--claude-fmt"); code != 0 || strings.Contains(out, "STATE|") {
+		t.Errorf("regular run in the quiet window measured: %d\n%s", code, out)
 	}
 }

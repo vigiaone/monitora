@@ -234,7 +234,7 @@ fails when a route and the document differ ([decision 0003](docs/decisions/0003-
 | `GET /api/v1/acks` | the acks active now |
 | `GET /api/v1/health` | `database` and `last_run` (degraded after `VIGIA_LATE_MINUTES`, or when notifications failed) |
 
-Every route needs a token: vigia has no sign-in. One token per consumer, named after it:
+Every route needs a token. One token per consumer, named after it:
 
 ```sh
 vigia token add cve-watch --days 365 --dir DIR   # prints it once: put it straight in the vault
@@ -243,9 +243,9 @@ vigia token revoke <id> --dir DIR
 curl -sS -H "Authorization: Bearer $VIGIA_API_TOKEN" http://vigia-api:8080/api/v1/problems
 ```
 
-`serve` never takes the lock, writes the state, measures or sends, and needs no `watch.env`: it
-holds no secret. It opens the database read-only (a SQLite file per request; one read-only
-pool on PostgreSQL). The image
+`serve` never takes the lock, measures or sends, and needs no `watch.env`. Without the panel
+it holds no secret and only reads (a SQLite file per request; one read-only pool on
+PostgreSQL). The image
 (`registry.gutocarvalho.net/images/vigia:X.Y.Z-BUILD`) runs only `serve`:
 
 ```sh
@@ -262,6 +262,41 @@ docker exec vigia-api /vigia token add cve-watch
 
 Plain HTTP on a private network: other apps reach it by container name; anything that crosses
 hosts goes through your edge with TLS.
+
+### The panel, and the writes
+
+With `VIGIA_BASE_URL` set, `serve` also has a panel ([decision 0006](docs/decisions/0006-panel-and-writes.md)),
+in pt and en, in the look of the family (open/gcn/ui): the overview (tiles, the last run, the
+problems), hosts, states with filters, acks, checks and where the configuration comes from.
+Sign-in is goweb's, with the family's variables (`VIGIA_AUTH=local`, `VIGIA_SECRET`,
+`VIGIA_AUTH_KEY`, 32+ characters each; `VIGIA_AUTH=oidc` or `mastodon` work too):
+
+```sh
+vigia user add ana editor --dir DIR     # viewer reads; editor acks and asks for runs; admin manages accounts
+```
+
+Editors ack a problem (mode and how long), remove a database ack and press **Run now**. What
+`vigia.yaml` holds is shown locked. The API writes the same, with scoped tokens:
+
+| Route | Scope | Does |
+|---|---|---|
+| `POST /api/v1/acks` `{"key","mode","for"}` | `acks:write` | ack a stored key (404 unknown, 409 in vigia.yaml) |
+| `DELETE /api/v1/acks/{key}` | `acks:write` | remove a database ack |
+| `POST /api/v1/runs` | `runs:write` | ask for a run now (one waits at most) |
+
+```sh
+vigia token add claude --scope acks:write --scope runs:write --dir DIR
+```
+
+"Run now" is a request in the database; the runner host answers it with a second timer:
+
+```sh
+* * * * *    vigia run --if-requested --dir DIR    # silent unless a run was asked for
+*/20 * * * * vigia run --dir DIR
+```
+
+A requested run ignores the quiet window; the regular timer keeps it. With PostgreSQL both
+sides share the request; with SQLite, the container needs the database file read-write.
 
 ## Configuration (`watch.env`)
 

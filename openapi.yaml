@@ -179,6 +179,64 @@ paths:
                         read_only: {type: boolean, description: "In vigia.yaml: only a change to the file removes it."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/Internal"}
+    post:
+      tags: [write]
+      operationId: createAck
+      summary: Ack a stored key (scope acks:write)
+      description: "Only with the panel on (VIGIA_BASE_URL). The key must exist in the state (see /states); an ack the file holds is refused with 409 `read_only`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              additionalProperties: false
+              properties:
+                key: {type: string}
+                mode: {type: string, description: "mute (default), daily, weekly, hourly or seconds."}
+                for: {type: string, description: "How long, e.g. 7d or 12h; empty: until removed."}
+      responses:
+        "201": {description: The ack.}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/ReadOnly"}
+  /api/v1/acks/{key}:
+    delete:
+      tags: [write]
+      operationId: deleteAck
+      summary: Remove a database ack (scope acks:write)
+      parameters:
+        - {name: key, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Removed.}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/ReadOnly"}
+  /api/v1/runs:
+    post:
+      tags: [write]
+      operationId: requestRun
+      summary: Ask for a run now (scope runs:write)
+      description: "The runner host picks the request up within a minute (`vigia run --if-requested`). One request waits at most: asking again returns it with `created: false`."
+      responses:
+        "202":
+          description: The waiting request.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requested_at, by, created]
+                properties:
+                  requested_at: {$ref: "#/components/schemas/Time"}
+                  by: {type: string}
+                  created: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /api/v1/config:
     get:
       tags: [meta]
@@ -255,6 +313,21 @@ components:
           schema: {$ref: "#/components/schemas/Problem"}
     Unauthorized:
       description: No token, or a bad or expired one (`unauthorized`); 429 after repeated bad tokens.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Forbidden:
+      description: The token lacks the route's scope (`forbidden`).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    NotFound:
+      description: No such key or ack (`not_found`).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    ReadOnly:
+      description: The ack is in vigia.yaml and changes only there (`read_only`).
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Problem"}

@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"html/template"
 	"net/http"
 	"os/signal"
 	"regexp"
@@ -25,7 +26,8 @@ import (
 // `vigia serve` is the read-only API (goweb's api style, decision 0009 there; 0003 here),
 // so the other apps can ask what is wrong in the fleet. It reads what `run` stored: it never
 // takes the lock, writes the state, measures or sends, and it holds no secret (it needs no
-// watch.env). Every route needs a token (auth.RequireBearer): vigia has no sign-in.
+// watch.env). Every route needs a token (auth.RequireBearer). With VIGIA_BASE_URL set, serve
+// also has the panel and three writes (decision 0006, panel.go and actions.go).
 
 //go:embed openapi.yaml
 var openapiDoc []byte
@@ -35,8 +37,40 @@ type server struct {
 	tk  *auth.Tokens
 	now func() time.Time
 
-	mu sync.Mutex
-	pg *state.Store // PostgreSQL: one read-only pool for the process, opened on first use
+	// the panel and the write API (decision 0006): nil when VIGIA_BASE_URL is not set, and
+	// serve is the read-only API it was
+	auth *auth.Auth
+	tmpl *template.Template
+
+	mu  sync.Mutex
+	pg  *state.Store // PostgreSQL: one read-only pool for the process, opened on first use
+	pgw *state.Store // and one read-write pool for the panel's and the API's changes
+}
+
+// newServer builds the server; with VIGIA_BASE_URL set it adds goweb's sign-in (the same
+// variables as the family's other apps: VIGIA_AUTH, VIGIA_SECRET, VIGIA_AUTH_KEY...).
+func (a *app) newServer() (*server, error) {
+	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	if a.cfg.Get("VIGIA_BASE_URL") == "" {
+		return s, nil
+	}
+	ac, err := auth.FromEnv("VIGIA", a.cfg.Get, a.cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	ac.App, ac.Title, ac.Family, ac.Version = "vigia", "vigia", "gcn", version
+	ac.Lang = s.language
+	ac.OnError = func(w http.ResponseWriter, r *http.Request, status int, key string) {
+		s.renderError(w, r, status, "auth_"+key)
+	}
+	ac.OnEvent = func(_ *http.Request, e auth.Event) {
+		a.log("access: %s provider=%s account=%q level=%s detail=%q", e.Kind, e.Provider, e.Account, e.Level, e.Detail)
+	}
+	if s.auth, err = auth.New(ac); err != nil {
+		return nil, err
+	}
+	s.tmpl = parseTemplates()
+	return s, nil
 }
 
 // store opens the database read-only for one request. A SQLite file is opened per request
@@ -106,7 +140,11 @@ func (a *app) serve(healthcheck bool) int {
 		}
 		return 0
 	}
-	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	s, err := a.newServer()
+	if err != nil {
+		a.log("serve: %v", err)
+		return 1
+	}
 	srv := &http.Server{Addr: a.cfg.Listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -117,7 +155,11 @@ func (a *app) serve(healthcheck bool) int {
 		defer cancel()
 		_ = srv.Shutdown(sctx)
 	}()
-	a.log("vigia %s serving the API on %s", version, a.cfg.Listen)
+	if s.auth != nil {
+		a.log("vigia %s serving the panel and the API on %s", version, a.cfg.Listen)
+	} else {
+		a.log("vigia %s serving the API on %s", version, a.cfg.Listen)
+	}
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		a.log("serve: %v", err)
 		return 1
@@ -129,11 +171,33 @@ func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	s.routes(mux)
+	if s.auth != nil {
+		s.panelRoutes(mux)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
-		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" || s.auth == nil {
+			h.Set("Content-Security-Policy", "default-src 'none'; font-src 'self'; frame-ancestors 'none'")
+		} else {
+			h.Set("Content-Security-Policy", panelCSP)
+			if strings.HasPrefix(r.URL.Path, "/assets/") {
+				h.Set("Cache-Control", "public, max-age=3600") // versioned by ?v=
+			}
+		}
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				s.app.log("panic %s: %v", r.URL.Path, v)
+				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			}
+		}()
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -159,6 +223,17 @@ func (s *server) routes(mux *http.ServeMux) *api.Router {
 	r.Handle("GET /acks", guard(http.HandlerFunc(s.apiAcks)))
 	r.Handle("GET /health", guard(http.HandlerFunc(s.apiHealth)))
 	r.Handle("GET /config", guard(http.HandlerFunc(s.apiConfig)))
+	if s.auth != nil { // writes need the sign-in module's scope check (decision 0006)
+		write := func(scope string, h http.HandlerFunc) http.Handler {
+			return s.auth.RequireScope(s.tk, scope, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				s.refresh()
+				h(w, r)
+			}))
+		}
+		r.Handle("POST /acks", write(scopeAcks, s.apiAckCreate))
+		r.Handle("DELETE /acks/{key}", write(scopeAcks, s.apiAckDelete))
+		r.Handle("POST /runs", write(scopeRuns, s.apiRunCreate))
+	}
 	if err := r.ServeSpec(openapiDoc); err != nil {
 		panic(err) // the embedded document is checked by the tests
 	}

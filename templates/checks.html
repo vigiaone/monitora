@@ -1,0 +1,22 @@
+{{template "head" .}}{{$p := .}}{{with .Data}}
+<section class="hero">
+  <p class="kicker">gutocarvalho.net · vigia</p>
+  <h1>{{$p.T.checks_title}}</h1>
+  <p class="lede">{{if .FromFile}}{{$p.T.checks_lede_file}}{{else}}{{$p.T.checks_lede_legacy}}{{end}}</p>
+</section>
+<div class="card table">
+<table>
+  <thead><tr><th>{{$p.T.col_check}}</th><th>{{$p.T.col_type}}</th><th>{{$p.T.col_hosts}}</th><th>{{$p.T.col_detail}}</th></tr></thead>
+  <tbody>{{range .Checks}}<tr>
+    <td>{{.Name}}</td><td>{{if .Builtin}}<span class="pill">{{$p.T.builtin}}</span>{{else}}<span class="pill info">{{.Type}}</span>{{end}}</td>
+    <td>{{.Hosts}}</td><td class="mono">{{.Detail}}</td>
+  </tr>{{end}}</tbody>
+</table>
+</div>
+{{end}}
+<div class="cat"><h2>{{.T.legend}}</h2><div class="rule"></div></div>
+<dl class="legend">
+  <div><dt><span class="pill">{{.T.builtin}}</span></dt><dd>{{.T.legend_builtin}}</dd></div>
+  <div><dt><span class="pill info">http</span></dt><dd>{{.T.legend_declared}}</dd></div>
+</dl>
+{{template "foot" .}}

@@ -57,6 +57,7 @@ var texts = map[string][2]string{ // key: {en, pt}
 	"store.up":            {"state database back after %s", "banco de estado de volta depois de %s"},
 	"config.refused":      {"vigia.yaml refused — running on the last good copy (the reason is in the log)", "vigia.yaml recusado — rodando com a última cópia boa (o motivo está no log)"},
 	"config.ok":           {"vigia.yaml accepted again after %s", "vigia.yaml aceito de novo depois de %s"},
+	"log.requested":       {"run requested by %s", "rodada pedida por %s"},
 	"config.refused.none": {"vigia.yaml refused and no good copy to run on — this run did not happen (the reason is in the log)", "vigia.yaml recusado e sem cópia boa para rodar — esta rodada não aconteceu (o motivo está no log)"},
 	"log.dry":             {"DRY-RUN, not sending. Digest:", "DRY-RUN, não enviando. Digest:"},
 	"log.sent":            {"sent: %d new, %d reminders, %d recoveries.", "enviado: %d novos, %d re-lembretes, %d recuperações."},

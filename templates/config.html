@@ -1,0 +1,19 @@
+{{template "head" .}}{{$p := .}}{{with .Data}}
+<section class="hero">
+  <p class="kicker">gutocarvalho.net · vigia</p>
+  <h1>{{$p.T.config_title}}</h1>
+  <p class="lede">{{$p.T.config_lede}}</p>
+</section>
+<div class="card">
+<dl class="kv">
+  <div><dt>{{$p.T.cfg_source}}</dt><dd>{{if eq .Source "file"}}<span class="pill ok">vigia.yaml</span> <span class="mono">{{.Digest}}</span>{{if .FromLastGood}} <span class="pill danger">{{$p.T.cfg_lastgood}}</span>{{end}}{{else}}<span class="pill warn">{{$p.T.cfg_legacy}}</span>{{end}}</dd></div>
+  {{if .Sets}}<div><dt>{{$p.T.cfg_sets}}</dt><dd>{{range .Sets}}<span class="pill">{{.}}</span> {{end}}</dd></div>{{end}}
+  <div><dt>{{$p.T.cfg_lang}}</dt><dd>{{.Lang}}</dd></div>
+  <div><dt>{{$p.T.cfg_label}}</dt><dd>{{.Label}}</dd></div>
+  <div><dt>{{$p.T.cfg_db}}</dt><dd>{{.Database}}</dd></div>
+</dl>
+{{if .FromLastGood}}<p class="flash bad">{{$p.T.cfg_lastgood_help}}</p>{{end}}
+</div>
+<p class="dim">{{$p.T.cfg_help}}</p>
+{{end}}
+{{template "foot" .}}

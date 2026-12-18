@@ -44,8 +44,11 @@ const usage = `usage: vigia <command> [--dir DIR] [options]
                                    (takes the run lock: no run starts while it copies)
   config                           validate the configuration (vigia.yaml, or the old files) and the ssh config
   config import                    print the vigia.yaml equivalent to watch.env, hosts.list, profiles.d/, checks.toml
-  serve [--healthcheck]            the read-only API on $VIGIA_LISTEN (default :8080), tokens only
-  token add <name> [--days N] | list | revoke <id>   the API's tokens ($VIGIA_TOKENS, default DIR/tokens.json)
+  serve [--healthcheck]            the API on $VIGIA_LISTEN (default :8080); with VIGIA_BASE_URL also the panel
+  run --if-requested               a run only if the panel or the API asked for one (for a minute timer)
+  token add <name> [--days N] [--scope acks:write] [--scope runs:write] | list | revoke <id>
+                                   the API's tokens ($VIGIA_TOKENS, default DIR/tokens.json); no scope = read only
+  user add <name> viewer|editor|admin | list | ...   the panel's local accounts (VIGIA_AUTH=local)
   version
 
 DIR (default $VIGIA_DIR, else the current directory) holds watch.env (secrets), vigia.yaml
@@ -74,6 +77,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	stateDir := fs.String("state", "", "import: the bash state/ directory")
 	ackDir := fs.String("acks", "", "import: the bash acks/ directory")
 	healthcheck := fs.Bool("healthcheck", false, "serve: exit 0 if the API answers (for the container)")
+	ifRequested := fs.Bool("if-requested", false, "run: only when the panel or the API asked for a run (silent otherwise)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -116,6 +120,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch cmd {
 	case "run":
+		if *ifRequested {
+			// a frequent timer: say nothing and touch nothing unless a run was asked for
+			if !app.runRequested() {
+				return 0
+			}
+			app.silentLock = true
+		}
 		return app.sweep(false, *dry, *claude)
 	case "report":
 		return app.sweep(true, false, false)
@@ -136,6 +147,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return app.checkConfig()
 	case "serve":
 		return app.serve(*healthcheck)
+	case "user": // the panel's local accounts (VIGIA_AUTH=local), as the family's other apps
+		l, err := auth.LocalFromEnv("VIGIA", cfg.Get, cfg.Dir)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if err := auth.RunCLI(l.Store, fs.Args(), os.Stdin, stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		return 0
 	case "token":
 		if err := auth.RunTokenCLI(app.tokens(), fs.Args(), stdout); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -155,6 +177,9 @@ type app struct {
 	stdout   io.Writer
 	stderr   io.Writer
 	quiet    bool // --claude-fmt: log only to the file
+
+	silentLock  bool   // run --if-requested: a run in progress is not worth a log line
+	requestedBy string // this run answers a request (panel or API)
 }
 
 // log writes "[YYYY-MM-DD HH:MM:SS] msg" to the log file and, unless quiet, to stderr.
@@ -272,11 +297,16 @@ func (a *app) sweep(report, dry, claude bool) int {
 			return 1
 		}
 		if !ok {
-			a.log("%s", a.lang.T("log.locked"))
+			if !a.silentLock {
+				a.log("%s", a.lang.T("log.locked"))
+			}
 			return 0
 		}
 		defer release()
-		if !dry && a.cfg.InQuietWindow(start) {
+		if !dry {
+			a.takeRequest()
+		}
+		if !dry && a.requestedBy == "" && a.cfg.InQuietWindow(start) { // a person asking overrides the quiet window
 			a.log("%s", a.lang.T("log.quiet", a.cfg.QuietFrom, a.cfg.QuietTo))
 			a.heartbeat("up", "quiet window", start)
 			a.recordRun(state.LastRun{Status: "quiet"}, start)
@@ -391,6 +421,31 @@ func (a *app) sweep(report, dry, claude bool) int {
 
 // recordRun writes what this run did for the API's health (`vigia serve`). A failure is only
 // logged: it must never fail the run.
+// runRequested says whether a run was asked for (decision 0006). Any error means no: the
+// frequent timer never logs, alerts or sends a heartbeat (the regular run does).
+func (a *app) runRequested() bool {
+	st, err := a.open(true)
+	if err != nil {
+		return false
+	}
+	defer st.Close()
+	_, ok, err := st.GetRunRequest()
+	return err == nil && ok
+}
+
+// takeRequest consumes the waiting request, if any: this run answers it.
+func (a *app) takeRequest() {
+	st, err := a.open(false)
+	if err != nil {
+		return // the run itself reports the database
+	}
+	defer st.Close()
+	if rr, ok, err := st.TakeRunRequest(); err == nil && ok {
+		a.requestedBy = rr.By
+		a.log("%s", a.lang.T("log.requested", rr.By))
+	}
+}
+
 func (a *app) recordRun(lr state.LastRun, start time.Time) {
 	st, err := a.open(false)
 	if err != nil {
@@ -399,6 +454,7 @@ func (a *app) recordRun(lr state.LastRun, start time.Time) {
 	}
 	defer st.Close()
 	lr.At, lr.DurationMS = start.Unix(), time.Since(start).Milliseconds()
+	lr.RequestedBy = a.requestedBy
 	if lr.Run, err = st.CurrentRun(); err == nil {
 		err = st.SetLastRun(lr)
 	}
