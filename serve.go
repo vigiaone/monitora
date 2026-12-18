@@ -18,8 +18,8 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/inventory"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/vfile"
 )
 
 // `vigia serve` is the read-only API (goweb's api style, decision 0009 there; 0003 here),
@@ -42,9 +42,30 @@ type server struct {
 // store opens the database read-only for one request. A SQLite file is opened per request
 // (a run never waits for the API); PostgreSQL shares one read-only pool, opened again after a
 // failure. release is called when the request is done with it.
+// refresh re-reads vigia.yaml (or the last good copy) so a pipeline's change shows without a
+// restart, as hosts.list always did. serve never writes the copy. On a file that does not
+// pass at all it keeps what it had and logs.
+func (s *server) refresh() {
+	if s.app.filePath == "" {
+		return
+	}
+	vf, err := vfile.Load(s.app.filePath)
+	if err != nil {
+		lg, lerr := vfile.LastGood(s.app.filePath, err)
+		if lerr != nil {
+			if cur := s.app.file.Load(); cur == nil || cur.Err == nil {
+				s.app.log("%v — the API keeps the configuration it had", err)
+			}
+			return
+		}
+		vf = lg
+	}
+	s.app.file.Store(vf)
+}
+
 func (s *server) store() (st *state.Store, release func(), err error) {
 	if !state.IsDSN(s.app.cfg.DB) {
-		st, err = state.Open(s.app.cfg.DB, true)
+		st, err = s.app.open(true)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -53,12 +74,14 @@ func (s *server) store() (st *state.Store, release func(), err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pg == nil {
-		if s.pg, err = state.Open(s.app.cfg.DB, true); err != nil {
+		if s.pg, err = s.app.open(true); err != nil {
 			s.pg = nil
 			return nil, nil, err
 		}
 	}
-	return s.pg, func() {}, nil
+	cp := *s.pg // the pool is shared; the file's acks are this request's
+	cp.FileAcks = s.app.file.Load().AckMap()
+	return &cp, func() {}, nil
 }
 
 func (a *app) tokens() *auth.Tokens {
@@ -122,7 +145,12 @@ func (s *server) routes(mux *http.ServeMux) *api.Router {
 			s.app.log("api %s %s %s", e.Kind, e.Account, r.URL.Path)
 		}
 	}
-	guard := func(h http.Handler) http.Handler { return auth.RequireBearer(s.tk, onEvent, h) }
+	guard := func(h http.Handler) http.Handler {
+		return auth.RequireBearer(s.tk, onEvent, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.refresh() // one view of vigia.yaml per request, before hosts, checks or acks are read
+			h.ServeHTTP(w, r)
+		}))
+	}
 	r := api.NewRouter(mux, guard)
 	r.Handle("GET /hosts", guard(http.HandlerFunc(s.apiHosts)))
 	r.Handle("GET /states", guard(http.HandlerFunc(s.apiStates)))
@@ -130,6 +158,7 @@ func (s *server) routes(mux *http.ServeMux) *api.Router {
 	r.Handle("GET /checks", guard(http.HandlerFunc(s.apiChecks)))
 	r.Handle("GET /acks", guard(http.HandlerFunc(s.apiAcks)))
 	r.Handle("GET /health", guard(http.HandlerFunc(s.apiHealth)))
+	r.Handle("GET /config", guard(http.HandlerFunc(s.apiConfig)))
 	if err := r.ServeSpec(openapiDoc); err != nil {
 		panic(err) // the embedded document is checked by the tests
 	}
@@ -295,7 +324,7 @@ type apiHost struct {
 
 // GET /api/v1/hosts: the inventory, in its order, each with the worst state of its keys.
 func (s *server) apiHosts(w http.ResponseWriter, _ *http.Request) {
-	hosts, err := inventory.Parse(s.app.cfg.Hosts, inventory.ShortHostname())
+	hosts, err := s.app.hosts()
 	if err != nil {
 		s.fail(w, "hosts", err)
 		return
@@ -386,6 +415,35 @@ type apiAckItem struct {
 	Mode    string  `json:"mode"`
 	Until   *string `json:"until"`
 	Created string  `json:"created"`
+	// ReadOnly: the ack is in vigia.yaml; only a change to the file removes it
+	ReadOnly bool `json:"read_only"`
+}
+
+// GET /api/v1/config: where the configuration comes from (no value, no secret).
+func (s *server) apiConfig(w http.ResponseWriter, _ *http.Request) {
+	type out struct {
+		Version      string   `json:"version"`
+		Source       string   `json:"source"` // "file" (vigia.yaml) or "legacy" (hosts.list, profiles.d/, checks.toml)
+		Digest       string   `json:"digest,omitempty"`
+		FromLastGood bool     `json:"from_last_good"`
+		Sets         []string `json:"sets"`
+		Language     string   `json:"language"`
+		Label        string   `json:"label"`
+	}
+	v := out{Version: version, Source: "legacy", Sets: []string{}, Language: s.app.cfg.Lang, Label: s.app.cfg.Label}
+	if f := s.app.file.Load(); f != nil {
+		v.Source, v.Digest, v.FromLastGood = "file", f.Digest, f.FromLastGood
+		if f.Sets != nil {
+			v.Sets = f.Sets
+		}
+		if l := f.Overlay().Vars["VIGIA_LANG"]; l != "" { // the file as it is now (run reads it each time)
+			v.Language = l
+		}
+		if l := f.Overlay().Vars["WATCH_LABEL"]; l != "" {
+			v.Label = l
+		}
+	}
+	api.JSON(w, http.StatusOK, v)
 }
 
 // GET /api/v1/acks: the acks active now (expired ones are left out, never deleted here).
@@ -398,7 +456,7 @@ func (s *server) apiAcks(w http.ResponseWriter, _ *http.Request) {
 	out := []apiAckItem{}
 	for _, a := range snap.acks {
 		out = append(out, apiAckItem{Key: a.Key, Host: a.Label, Check: a.Check, Subject: a.Subject, Mode: a.Renotify,
-			Until: unixTime(a.Until), Created: a.Created})
+			Until: unixTime(a.Until), Created: a.Created, ReadOnly: a.Created == vfile.Name})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	api.JSON(w, http.StatusOK, struct {

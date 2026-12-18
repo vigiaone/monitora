@@ -72,7 +72,15 @@ type Store struct {
 	DB       *sql.DB
 	ReadOnly bool
 	pg       bool
+
+	// FileAcks are the permanent acks of vigia.yaml (decision 0005), by key. They win over an
+	// ack of the same key in the database, are never deleted by a recovery or by unack, and
+	// are not stored.
+	FileAcks map[string]Ack
 }
+
+// FromFile reports whether key's ack comes from vigia.yaml (read-only).
+func (s *Store) FromFile(key string) bool { _, ok := s.FileAcks[key]; return ok }
 
 // q writes a query for the store's database: SQL is written once, with ? placeholders.
 func (s *Store) q(query string) string { return dbkit.Rebind(s.DB, query) }
@@ -177,6 +185,9 @@ func (s *Store) GC(run int64, keep int) (int64, error) {
 
 // Ack returns the ack of key, or nil.
 func (s *Store) Ack(key string) (*Ack, error) {
+	if fa, ok := s.FileAcks[key]; ok {
+		return &fa, nil
+	}
 	a := Ack{Key: key}
 	err := s.DB.QueryRow(s.q(`SELECT renotify, until, label, check_name, subject, created FROM acks WHERE key=?`), key).
 		Scan(&a.Renotify, &a.Until, &a.Label, &a.Check, &a.Subject, &a.Created)
@@ -197,7 +208,7 @@ func (s *Store) ActiveAck(key string, now int64) (*Ack, error) {
 		return nil, err
 	}
 	if !a.Active(now) {
-		if !s.ReadOnly {
+		if !s.ReadOnly && !s.FromFile(key) {
 			if err := s.DeleteAck(key); err != nil {
 				return nil, err
 			}
@@ -218,6 +229,9 @@ func (s *Store) PutAck(a Ack) error {
 
 // DeleteAck removes key's ack; it reports whether there was one.
 func (s *Store) DeleteAck(key string) error {
+	if s.FromFile(key) {
+		return nil // the file's: it stays until the file drops it
+	}
 	_, err := s.DB.Exec(s.q(`DELETE FROM acks WHERE key=?`), key)
 	return err
 }
@@ -225,21 +239,27 @@ func (s *Store) DeleteAck(key string) error {
 // Acks lists every ack, by key (the order of the bash glob).
 func (s *Store) Acks() ([]Ack, error) {
 	// sorted here, not in SQL: SQLite and PostgreSQL collate differently
+	var out []Ack
+	for _, a := range s.FileAcks {
+		out = append(out, a)
+	}
 	rows, err := s.DB.Query(s.q(`SELECT key, renotify, until, label, check_name, subject, created FROM acks`))
 	if s.empty(err) {
-		return nil, nil
+		sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+		return out, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Ack
 	for rows.Next() {
 		var a Ack
 		if err := rows.Scan(&a.Key, &a.Renotify, &a.Until, &a.Label, &a.Check, &a.Subject, &a.Created); err != nil {
 			return nil, err
 		}
-		out = append(out, a)
+		if !s.FromFile(a.Key) {
+			out = append(out, a)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, rows.Err()

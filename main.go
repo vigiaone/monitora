@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/remote"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/sweep"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/vfile"
 )
 
 const usage = `usage: vigia <command> [--dir DIR] [options]
@@ -40,13 +42,14 @@ const usage = `usage: vigia <command> [--dir DIR] [options]
   import [--state DIR] [--acks DIR]  import the bash version's state/ and acks/ (default: DIR/state, DIR/acks)
   import-sqlite <file>             copy a SQLite state.db into the empty PostgreSQL database of $VIGIA_DB
                                    (takes the run lock: no run starts while it copies)
-  config                           validate watch.env, profiles, checks.toml, hosts.list and the ssh config
+  config                           validate the configuration (vigia.yaml, or the old files) and the ssh config
+  config import                    print the vigia.yaml equivalent to watch.env, hosts.list, profiles.d/, checks.toml
   serve [--healthcheck]            the read-only API on $VIGIA_LISTEN (default :8080), tokens only
   token add <name> [--days N] | list | revoke <id>   the API's tokens ($VIGIA_TOKENS, default DIR/tokens.json)
   version
 
-DIR (default $VIGIA_DIR, else the current directory) holds hosts.list, profiles.d/,
-checks.toml, watch.env and state.db.
+DIR (default $VIGIA_DIR, else the current directory) holds watch.env (secrets), vigia.yaml
+(or the older hosts.list, profiles.d/, checks.toml) and state.db.
 `
 
 func main() {
@@ -82,16 +85,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	cfg, err := config.Load(abs, os.Environ())
+	vpath := vfile.Path(abs, os.Environ())
+	cfg, vf, err := loadConfig(abs, vpath)
 	if err != nil {
+		// nothing usable: say so where people look, not only on stderr (rule 13)
+		if cmd == "run" && !*dry {
+			if base, berr := config.Load(abs, os.Environ()); berr == nil {
+				a := &app{cfg: base, lang: i18n.Lang(base.Lang), stdout: stdout, stderr: stderr, quiet: *claude}
+				a.log("%v", err)
+				a.selfAlert(context.Background(), configMarker, configSubject, a.lang.T("config.refused.none"))
+				a.heartbeat("down", "configuration refused", time.Now())
+			}
+		}
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	app := &app{cfg: cfg, lang: i18n.Lang(cfg.Lang), stdout: stdout, stderr: stderr, quiet: *claude}
+	app := &app{cfg: cfg, filePath: vpath, lang: i18n.Lang(cfg.Lang), stdout: stdout, stderr: stderr, quiet: *claude}
+	app.file.Store(vf)
+	if vf != nil && vf.Err != nil {
+		app.log("%v — running on the last good copy", vf.Err)
+	} else if cmd == "run" && !*dry {
+		vf.Keep() // the whole config passed: this file is the one to fall back on
+	}
 	// watch.sh kept its acks next to itself; vigia uses DIR. Refuse a DIR without an
 	// inventory, so an ack typed in the wrong directory never lands in a state.db the timer
 	// does not read.
-	if _, err := os.Stat(cfg.Hosts); err != nil && cmd != "version" { // #nosec G703 -- the operator's own inventory path
+	if _, err := os.Stat(cfg.Hosts); vf == nil && err != nil && cmd != "version" { // #nosec G703 -- the operator's own inventory path
 		fmt.Fprintf(stderr, "%s not found: run in vigia's directory or pass --dir (or set VIGIA_DIR)\n", cfg.Hosts)
 		return 2
 	}
@@ -111,6 +130,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "import-sqlite":
 		return app.importSQLite(fs.Args())
 	case "config":
+		if len(fs.Args()) > 0 && fs.Arg(0) == "import" {
+			return app.configImport()
+		}
 		return app.checkConfig()
 	case "serve":
 		return app.serve(*healthcheck)
@@ -126,11 +148,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 type app struct {
-	cfg    *config.Config
-	lang   i18n.Lang
-	stdout io.Writer
-	stderr io.Writer
-	quiet  bool // --claude-fmt: log only to the file
+	cfg      *config.Config
+	file     atomic.Pointer[vfile.File] // vigia.yaml, or nil (hosts.list, profiles.d/, checks.toml); serve swaps it
+	filePath string
+	lang     i18n.Lang
+	stdout   io.Writer
+	stderr   io.Writer
+	quiet    bool // --claude-fmt: log only to the file
 }
 
 // log writes "[YYYY-MM-DD HH:MM:SS] msg" to the log file and, unless quiet, to stderr.
@@ -156,12 +180,71 @@ func isTerminal(w io.Writer) bool {
 	return err == nil && st.Mode()&os.ModeCharDevice != 0
 }
 
+// loadConfig reads watch.env and vigia.yaml together (decision 0005). A file that is refused,
+// alone or with watch.env, falls back to the last good copy (FromLastGood); the error means
+// neither passes.
+func loadConfig(dir, vpath string) (*config.Config, *vfile.File, error) {
+	vf, err := vfile.Load(vpath)
+	if err == nil {
+		var cfg *config.Config
+		if cfg, err = config.LoadWith(dir, os.Environ(), vf.Overlay()); err == nil {
+			return cfg, vf, nil
+		}
+		if vf == nil {
+			return nil, nil, err
+		}
+		err = fmt.Errorf("%s: %v", vpath, err)
+	}
+	lg, lerr := vfile.LastGood(vpath, err)
+	if lerr != nil {
+		return nil, nil, err
+	}
+	cfg, cerr := config.LoadWith(dir, os.Environ(), lg.Overlay())
+	if cerr != nil {
+		return nil, nil, err
+	}
+	return cfg, lg, nil
+}
+
 func (a *app) loadChecks() ([]checks.Check, error) {
-	specs, err := checks.LoadSpecs(a.cfg.Checks)
+	var specs []checks.Check
+	var err error
+	if f := a.file.Load(); f != nil {
+		specs, err = checks.FromSpecs(f.Path, f.Specs)
+	} else {
+		specs, err = checks.LoadSpecs(a.cfg.Checks)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return append(checks.Builtins(), specs...), nil
+}
+
+// hosts is the inventory: vigia.yaml's hosts, or hosts.list.
+func (a *app) hosts() ([]inventory.Host, error) {
+	if f := a.file.Load(); f != nil {
+		return f.Hosts, nil
+	}
+	return inventory.Parse(a.cfg.Hosts, inventory.ShortHostname())
+}
+
+// fileAck refuses (with a message) to change an ack that vigia.yaml holds.
+func (a *app) fileAck(label, check, subject string) bool {
+	if _, ok := a.file.Load().AckMap()[state.Key(label, check, subject)]; ok {
+		fmt.Fprintln(a.stdout, a.lang.T("ack.fromfile", label, check, subject))
+		return true
+	}
+	return false
+}
+
+// open opens the state database with vigia.yaml's permanent acks.
+func (a *app) open(readOnly bool) (*state.Store, error) {
+	st, err := state.Open(a.cfg.DB, readOnly)
+	if err != nil {
+		return nil, err
+	}
+	st.FileAcks = a.file.Load().AckMap()
+	return st, nil
 }
 
 func (a *app) runner() (*remote.Runner, *remote.Pool, error) {
@@ -205,7 +288,7 @@ func (a *app) sweep(report, dry, claude bool) int {
 		a.log("%v", err)
 		return 1
 	}
-	hosts, err := inventory.Parse(a.cfg.Hosts, inventory.ShortHostname())
+	hosts, err := a.hosts()
 	if err != nil {
 		a.log("%v", err)
 		return 1
@@ -230,7 +313,7 @@ func (a *app) sweep(report, dry, claude bool) int {
 	}
 
 	if report {
-		st, err := state.Open(a.cfg.DB, true)
+		st, err := a.open(true)
 		if err != nil {
 			a.log("%v", err)
 			return 1
@@ -245,7 +328,7 @@ func (a *app) sweep(report, dry, claude bool) int {
 		return 0
 	}
 
-	st, err := state.Open(a.cfg.DB, false)
+	st, err := a.open(false)
 	if err != nil {
 		return a.storeDown(ctx, measured, err, dry, start)
 	}
@@ -255,6 +338,7 @@ func (a *app) sweep(report, dry, claude bool) int {
 		return a.storeDown(ctx, measured, err, dry, start)
 	}
 	a.storeBack(ctx, dry)
+	a.configState(ctx, dry)
 	if claude {
 		for _, l := range res.State {
 			fmt.Fprintln(a.stdout, l)
@@ -308,7 +392,7 @@ func (a *app) sweep(report, dry, claude bool) int {
 // recordRun writes what this run did for the API's health (`vigia serve`). A failure is only
 // logged: it must never fail the run.
 func (a *app) recordRun(lr state.LastRun, start time.Time) {
-	st, err := state.Open(a.cfg.DB, false)
+	st, err := a.open(false)
 	if err != nil {
 		a.log("last run: %v", err)
 		return
@@ -362,22 +446,13 @@ func (a *app) ack(args []string) int {
 	if len(args) > 4 {
 		forr = args[4]
 	}
-	rn := ""
-	switch mode {
-	case "mute":
-		rn = state.Mute
-	case "daily":
-		rn = "86400"
-	case "weekly":
-		rn = "604800"
-	case "hourly":
-		rn = "3600"
-	default:
-		if mode == "" || strings.Trim(mode, "0123456789") != "" {
-			fmt.Fprintln(a.stdout, a.lang.T("ack.badmode", mode))
-			return 2
-		}
-		rn = mode
+	if a.fileAck(label, check, subject) {
+		return 2
+	}
+	rn, ok := state.ParseMode(mode)
+	if !ok {
+		fmt.Fprintln(a.stdout, a.lang.T("ack.badmode", mode))
+		return 2
 	}
 	var until int64
 	if forr != "" {
@@ -388,7 +463,7 @@ func (a *app) ack(args []string) int {
 		}
 		until = time.Now().Unix() + d
 	}
-	st, err := state.Open(a.cfg.DB, false)
+	st, err := a.open(false)
 	if err != nil {
 		fmt.Fprintln(a.stderr, err)
 		return 1
@@ -412,12 +487,15 @@ func (a *app) unack(args []string) int {
 		fmt.Fprintln(a.stdout, a.lang.T("unack.usage"))
 		return 2
 	}
-	st, err := state.Open(a.cfg.DB, false)
+	st, err := a.open(false)
 	if err != nil {
 		fmt.Fprintln(a.stderr, err)
 		return 1
 	}
 	defer st.Close()
+	if a.fileAck(args[0], args[1], args[2]) {
+		return 2
+	}
 	key := state.Key(args[0], args[1], args[2])
 	have, err := st.Ack(key)
 	if err != nil {
@@ -437,7 +515,7 @@ func (a *app) unack(args []string) int {
 }
 
 func (a *app) acks() int {
-	st, err := state.Open(a.cfg.DB, true)
+	st, err := a.open(true)
 	if err != nil {
 		fmt.Fprintln(a.stderr, err)
 		return 1
@@ -457,7 +535,11 @@ func (a *app) acks() int {
 		if k.Until > 0 {
 			exp = a.lang.T("acks.until", sweep.ShortDate(k.Until))
 		}
-		fmt.Fprintln(a.stdout, a.lang.T("acks.line", k.Label, k.Check, k.Subject, k.Renotify, exp))
+		line := a.lang.T("acks.line", k.Label, k.Check, k.Subject, k.Renotify, exp)
+		if k.Created == vfile.Name {
+			line += "  (vigia.yaml)"
+		}
+		fmt.Fprintln(a.stdout, line)
 	}
 	return 0
 }
@@ -469,7 +551,7 @@ func (a *app) importBash(stateDir, ackDir string) int {
 	if ackDir == "" {
 		ackDir = filepath.Join(a.cfg.Dir, "acks")
 	}
-	st, err := state.Open(a.cfg.DB, false)
+	st, err := a.open(false)
 	if err != nil {
 		fmt.Fprintln(a.stderr, err)
 		return 1
@@ -520,7 +602,7 @@ func (a *app) importSQLite(args []string) int {
 		return 1
 	}
 	defer src.Close()
-	dst, err := state.Open(a.cfg.DB, false)
+	dst, err := a.open(false)
 	if err != nil {
 		fmt.Fprintln(a.stderr, err)
 		return 1
@@ -536,13 +618,64 @@ func (a *app) importSQLite(args []string) int {
 }
 
 // checkConfig validates every input without connecting anywhere or printing a secret.
+// configImport prints the vigia.yaml equivalent to watch.env (its non-secret settings),
+// hosts.list, profiles.d/ and checks.toml. It writes nothing: redirect it, review it, then
+// remove the moved variables from watch.env.
+func (a *app) configImport() int {
+	if f := a.file.Load(); f != nil {
+		fmt.Fprintf(a.stderr, "%s already exists: vigia reads it, not the old files\n", f.Path)
+		return 2
+	}
+	o := vfile.Old{EnvFile: map[string]string{}, Profiles: map[string]map[string]string{}, Local: inventory.ShortHostname()}
+	envFile := filepath.Join(a.cfg.Dir, "watch.env")
+	if _, err := os.Stat(envFile); err == nil {
+		vars, err := config.ParseEnvFile(envFile)
+		if err != nil {
+			fmt.Fprintln(a.stderr, err)
+			return 1
+		}
+		o.EnvFile = vars
+	}
+	var err error
+	if o.Hosts, err = inventory.Parse(a.cfg.Hosts, o.Local); err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	if o.Checks, err = checks.ReadSpecs(a.cfg.Checks); err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	confs, _ := filepath.Glob(filepath.Join(a.cfg.Profiles, "*.conf"))
+	for _, c := range confs {
+		vars, err := config.ParseEnvFile(c)
+		if err != nil {
+			fmt.Fprintln(a.stderr, err)
+			return 1
+		}
+		o.Profiles[strings.TrimSuffix(filepath.Base(c), ".conf")] = vars
+	}
+	body, moved, notes, err := vfile.Convert(o)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	a.stdout.Write(body) //nolint:errcheck
+	for _, n := range notes {
+		fmt.Fprintln(a.stderr, "note: "+n)
+	}
+	if len(moved) > 0 {
+		fmt.Fprintf(a.stderr, "now in the file (remove from watch.env): %s\n", strings.Join(moved, " "))
+	}
+	return 0
+}
+
 func (a *app) checkConfig() int {
 	var problems []string
 	cks, err := a.loadChecks()
 	if err != nil {
 		problems = append(problems, err.Error())
 	}
-	hosts, err := inventory.Parse(a.cfg.Hosts, inventory.ShortHostname())
+	hosts, err := a.hosts()
 	if err != nil {
 		problems = append(problems, err.Error())
 	}
@@ -568,7 +701,17 @@ func (a *app) checkConfig() int {
 		}
 		return "off"
 	}
-	fmt.Fprintf(a.stdout, "dir %s\nhosts %d, checks %d, language %s, label %q\n", a.cfg.Dir, len(hosts), len(cks), a.cfg.Lang, a.cfg.Label)
+	fmt.Fprintf(a.stdout, "dir %s\n", a.cfg.Dir)
+	switch f := a.file.Load(); {
+	case f == nil:
+		fmt.Fprintln(a.stdout, "config: watch.env, hosts.list, profiles.d/, checks.toml (no vigia.yaml)")
+	case f.FromLastGood:
+		fmt.Fprintf(a.stdout, "config: %s REFUSED, running on the last good copy %s\n", f.Path, f.Digest)
+		problems = append(problems, f.Err.Error())
+	default:
+		fmt.Fprintf(a.stdout, "config: %s %s (over watch.env)\n", f.Path, f.Digest)
+	}
+	fmt.Fprintf(a.stdout, "hosts %d, checks %d, language %s, label %q\n", len(hosts), len(cks), a.cfg.Lang, a.cfg.Label)
 	fmt.Fprintf(a.stdout, "channels: mastodon %s, mattermost %s, ntfy %s, kuma push %s\n",
 		on(a.cfg.MastodonToken != ""), on(a.cfg.MattermostHook != ""), on(a.cfg.NtfyTopic != ""), on(a.cfg.KumaPushURL != ""))
 	if len(problems) > 0 {

@@ -175,9 +175,33 @@ paths:
                         subject: {type: string}
                         mode: {type: string, description: "mute, or the seconds between reminders."}
                         until: {$ref: "#/components/schemas/Time"}
-                        created: {type: string}
+                        created: {type: string, description: "When it was set, or `vigia.yaml` for an ack kept in the file."}
+                        read_only: {type: boolean, description: "In vigia.yaml: only a change to the file removes it."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/config:
+    get:
+      tags: [meta]
+      operationId: config
+      summary: Where the configuration comes from
+      description: "No value and no secret: whether vigia reads vigia.yaml (`file`) or the old files (`legacy`), the file's digest, whether it runs on the last good copy because the file was refused, and which sections the file sets."
+      responses:
+        "200":
+          description: The configuration's source.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, source, from_last_good, sets, language, label]
+                properties:
+                  version: {type: string}
+                  source: {type: string, enum: [file, legacy]}
+                  digest: {type: string, description: "First 16 hex characters of the file's SHA-256."}
+                  from_last_good: {type: boolean}
+                  sets: {type: array, items: {type: string, enum: [settings, thresholds, profiles, hosts, checks, acks]}}
+                  language: {type: string, enum: [en, pt]}
+                  label: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
   /api/v1/health:
     get:
       tags: [meta]

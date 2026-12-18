@@ -1,0 +1,53 @@
+# vigia.yaml — settings, thresholds, profiles, hosts, checks and permanent acks in one file
+# (decision 0005). Copy to vigia.yaml (gitignored: it names your hosts). Secrets, file paths,
+# VIGIA_DB and VIGIA_LISTEN stay in watch.env. An unknown key is refused.
+# `vigia config import` prints this file from watch.env, hosts.list, profiles.d/ and checks.toml.
+
+settings:
+  lang: en            # en | pt
+  label: vigia        # name in the digest header and ntfy titles
+  parallel: 8         # hosts measured at once
+  gc_runs: 72         # forget keys not seen for N runs (0 = never)
+  late_minutes: 45    # serve's health degrades when the last run is older
+  quiet: {from: "23:00", to: "07:00"}   # run does nothing inside this window
+  timeouts: {ssh: 10, run: 90, pve_probe: 5, pve_exec: 60, pve_lock_wait: 20}
+  mastodon: {max_chars: 500}   # the channels themselves (URLs, targets, tokens) stay in watch.env,
+                               # so a refused file with no good copy can still alert
+
+thresholds:           # the base for every host
+  disk_pct: 85
+  disk_inode_pct: 85
+  mem_pct: 90
+  mem_min_duration: 900
+  load_factor: 1.0
+  reach_min_duration: 0
+  renotify: 21600
+
+profiles:             # per-host overrides, thresholds only
+  lxc-host-load:
+    load_factor: 40   # LXC without lxcfs loadavg: sees the node's load
+
+hosts:                # alias: local | <ssh-alias> | lxc:<node>:<vmid> | vm:<node>:<vmid>
+  - alias: local      # the runner (label: hostname -s unless given)
+  - alias: db-1
+  - alias: lxc:pve1:166
+    label: chat
+    profile: lxc-host-load
+
+checks:               # the same fields as checks.toml
+  - name: nginx
+    type: unit
+    hosts: [db-1]
+    units: [nginx]
+  - name: site
+    type: http
+    hosts: [local]
+    url: "https://www.example.org/health"
+    status: 200
+
+acks:                 # permanent, read-only (ack/unack and the API cannot change them)
+  - host: chat
+    check: load
+    subject: load15
+    mode: weekly      # mute (default) | daily | weekly | hourly | <seconds>
+    note: "shared node, load is the node's"

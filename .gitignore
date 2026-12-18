@@ -27,3 +27,10 @@ trace.txt
 .DS_Store
 tokens.json
 /db/
+
+# vigia.yaml holds the real fleet: only the example is versioned
+vigia.yaml
+!vigia.yaml.example
+.vigia.yaml.lastgood*
+.config-refused
+.store-down

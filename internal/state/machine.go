@@ -37,6 +37,30 @@ type Ack struct {
 	Created  string
 }
 
+// ParseMode turns an ack mode (mute, daily, weekly, hourly or seconds) into the stored
+// renotify value; ok is false for anything else.
+func ParseMode(mode string) (renotify string, ok bool) {
+	switch mode {
+	case "mute":
+		return Mute, true
+	case "daily":
+		return "86400", true
+	case "weekly":
+		return "604800", true
+	case "hourly":
+		return "3600", true
+	}
+	if mode == "" || len(mode) > 9 {
+		return "", false
+	}
+	for _, c := range mode {
+		if c < '0' || c > '9' {
+			return "", false
+		}
+	}
+	return mode, true
+}
+
 // Active reports whether the ack applies at now (an expired ack is not active).
 func (a *Ack) Active(now int64) bool {
 	return a != nil && !(a.Until > 0 && now > a.Until)

@@ -75,13 +75,36 @@ type Config struct {
 	Listen   string // VIGIA_LISTEN: serve's address (default :8080)
 	Tokens   string // VIGIA_TOKENS or <dir>/tokens.json: the API's tokens
 	LateMins int    // VIGIA_LATE_MINUTES: serve's health degrades when the last run is older (default 45)
+
+	yamlProfiles map[string]map[string]string // from vigia.yaml; nil = profiles.d/
 }
 
-// Get returns a setting as read (env + watch.env), or "".
+func overlayProfiles(ov *Overlay) map[string]map[string]string {
+	if ov == nil {
+		return nil
+	}
+	if ov.Profiles == nil {
+		return map[string]map[string]string{}
+	}
+	return ov.Profiles
+}
+
+// Get returns a setting as read (env + watch.env + vigia.yaml), or "".
 func (c *Config) Get(k string) string { return c.vars[k] }
 
+// Overlay is what vigia.yaml sets (decision 0005): variables over watch.env, and the profiles
+// (name → threshold variables) in place of profiles.d/.
+type Overlay struct {
+	Vars     map[string]string
+	Profiles map[string]map[string]string
+}
+
 // Load reads <dir>/watch.env over the environment and validates everything.
-func Load(dir string, environ []string) (*Config, error) {
+func Load(dir string, environ []string) (*Config, error) { return LoadWith(dir, environ, nil) }
+
+// LoadWith is Load with vigia.yaml's overlay on top (nil = none): defaults < environment <
+// watch.env < vigia.yaml. The file's values go through the same checks as the variables.
+func LoadWith(dir string, environ []string, ov *Overlay) (*Config, error) {
 	vars := map[string]string{}
 	for _, kv := range environ {
 		if k, v, ok := strings.Cut(kv, "="); ok {
@@ -89,12 +112,17 @@ func Load(dir string, environ []string) (*Config, error) {
 		}
 	}
 	envFile := filepath.Join(dir, "watch.env")
-	if _, err := os.Stat(envFile); err == nil {
+	if _, err := os.Stat(envFile); err == nil && dir != "" { // dir "": validate values only
 		fileVars, err := ParseEnvFile(envFile)
 		if err != nil {
 			return nil, err
 		}
 		for k, v := range fileVars {
+			vars[k] = v
+		}
+	}
+	if ov != nil {
+		for k, v := range ov.Vars {
 			vars[k] = v
 		}
 	}
@@ -107,6 +135,7 @@ func Load(dir string, environ []string) (*Config, error) {
 	}
 	c := &Config{
 		Dir:            dir,
+		yamlProfiles:   overlayProfiles(ov),
 		vars:           vars,
 		Hosts:          get("WATCH_HOSTS", filepath.Join(dir, "hosts.list")),
 		Profiles:       filepath.Join(dir, "profiles.d"),
@@ -212,6 +241,23 @@ func ParseTunables(raw map[string]string) (Tunables, error) {
 	return t, nil
 }
 
+// ValidateThresholds checks threshold variables (a profile's, or vigia.yaml's) over the
+// defaults: only names a profile can set, with valid values.
+func ValidateThresholds(vars map[string]string) error {
+	raw := map[string]string{}
+	for k, v := range tunableDefaults {
+		raw[k] = v
+	}
+	for k, v := range vars {
+		if _, ok := tunableDefaults[k]; !ok {
+			return fmt.Errorf("%s is not a threshold", k)
+		}
+		raw[k] = v
+	}
+	_, err := ParseTunables(raw)
+	return err
+}
+
 // Profile returns the thresholds for a host: the base, plus profiles.d/<name>.conf when name
 // is set, not "default" and the file exists (a missing profile silently means the base, as
 // in bash). Only tunables are taken from a profile.
@@ -219,13 +265,21 @@ func (c *Config) Profile(name string) (Tunables, error) {
 	if name == "" || name == "default" {
 		return c.Base, nil
 	}
+	var vars map[string]string
 	f := filepath.Join(c.Profiles, name+".conf")
-	if _, err := os.Stat(f); err != nil {
-		return c.Base, nil
-	}
-	vars, err := ParseEnvFile(f)
-	if err != nil {
-		return c.Base, err
+	if c.yamlProfiles != nil { // vigia.yaml: its profiles only (a host naming a missing one was refused there)
+		f = "vigia.yaml profiles." + name
+		if vars = c.yamlProfiles[name]; vars == nil {
+			return c.Base, nil
+		}
+	} else {
+		if _, err := os.Stat(f); err != nil {
+			return c.Base, nil
+		}
+		var err error
+		if vars, err = ParseEnvFile(f); err != nil {
+			return c.Base, err
+		}
 	}
 	raw := map[string]string{}
 	for k, v := range c.Base.Raw {

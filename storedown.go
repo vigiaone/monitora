@@ -23,17 +23,18 @@ import (
 
 const (
 	storeMarker   = ".store-down"
+	configMarker  = ".config-refused"
 	storeRenotify = 6 * time.Hour
 	storeCheck    = "vigia"
 	storeSubject  = "state"
+	configSubject = "config"
 )
 
-func (a *app) storeMarkerPath() string { return filepath.Join(a.cfg.Dir, storeMarker) }
+func (a *app) markerPath(name string) string { return filepath.Join(a.cfg.Dir, name) }
 
-// readStoreMarker returns when the outage started and when it was last announced (0, 0 = no
-// marker).
-func (a *app) readStoreMarker() (first, last int64) {
-	b, err := os.ReadFile(a.storeMarkerPath())
+// readMarker returns when a self-alert started and when it was last announced (0, 0 = none).
+func (a *app) readMarker(name string) (first, last int64) {
+	b, err := os.ReadFile(a.markerPath(name)) // #nosec G304 -- a fixed name in vigia's directory
 	if err != nil {
 		return 0, 0
 	}
@@ -41,6 +42,53 @@ func (a *app) readStoreMarker() (first, last int64) {
 	first, _ = strconv.ParseInt(f, 10, 64)
 	last, _ = strconv.ParseInt(l, 10, 64)
 	return first, last
+}
+
+// selfAlert is an alert about vigia itself (its database, its config file) that cannot live in
+// the state machine: announced once, repeated every storeRenotify, deduplicated by a marker
+// file in vigia's directory.
+func (a *app) selfAlert(ctx context.Context, marker, subject, msg string) {
+	now := time.Now().Unix()
+	first, last := a.readMarker(marker)
+	kind := alert.New
+	switch {
+	case first == 0:
+		first = now
+	case now-last < int64(storeRenotify/time.Second):
+		kind = 0 // announced recently: stay quiet
+	default:
+		kind = alert.Renotify
+	}
+	if kind != 0 {
+		ev := alert.Event{Kind: kind, Label: a.cfg.Label, Check: storeCheck, Subject: subject, Msg: msg}
+		if err := a.send(ctx, []alert.Event{ev}); err != nil {
+			a.log("send: %v", err)
+		} else {
+			last = now
+		}
+	}
+	if err := os.WriteFile(a.markerPath(marker), []byte(fmt.Sprintf("%d|%d\n", first, last)), 0o600); err != nil {
+		a.log("%s: %v", marker, err)
+	}
+}
+
+// selfClear ends a self-alert: the recovery (when it was announced) and the marker goes.
+func (a *app) selfClear(ctx context.Context, marker, subject, msgKey string) {
+	first, last := a.readMarker(marker)
+	if first == 0 {
+		return
+	}
+	if last != 0 {
+		ev := alert.Event{Kind: alert.Recovery, Label: a.cfg.Label, Check: storeCheck, Subject: subject,
+			Msg: a.lang.T(msgKey, time.Since(time.Unix(first, 0)).Round(time.Minute).String())}
+		if err := a.send(ctx, []alert.Event{ev}); err != nil {
+			a.log("send: %v", err) // keep the marker: try again next run
+			return
+		}
+	}
+	if err := os.Remove(a.markerPath(marker)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		a.log("%s: %v", marker, err)
+	}
 }
 
 // storeDown handles a run whose state database failed: log, alert (deduplicated), heartbeat
@@ -55,54 +103,33 @@ func (a *app) storeDown(ctx context.Context, hosts []*checks.Host, cause error, 
 			}
 		}
 	}
-	now := time.Now().Unix()
-	first, last := a.readStoreMarker()
-	kind := alert.New
-	switch {
-	case first == 0:
-		first = now
-	case now-last < int64(storeRenotify/time.Second):
-		kind = 0 // announced recently: stay quiet
-	default:
-		kind = alert.Renotify
-	}
 	if dry {
 		a.log("%s", a.lang.T("log.dry"))
 		return 1
 	}
-	code := 1
-	if kind != 0 {
-		ev := alert.Event{Kind: kind, Label: a.cfg.Label, Check: storeCheck, Subject: storeSubject,
-			Msg: a.lang.T("store.down", bad)}
-		if err := a.send(ctx, []alert.Event{ev}); err != nil {
-			a.log("send: %v", err)
-		} else {
-			last = now
-		}
-	}
-	if err := os.WriteFile(a.storeMarkerPath(), []byte(fmt.Sprintf("%d|%d\n", first, last)), 0o600); err != nil {
-		a.log("%s: %v", storeMarker, err)
-	}
+	a.selfAlert(ctx, storeMarker, storeSubject, a.lang.T("store.down", bad))
 	a.heartbeat("down", "state database unreachable", start)
-	return code
+	return 1
 }
 
 // storeBack runs after a run that used the database: if an outage was announced, it sends the
 // recovery and removes the marker.
 func (a *app) storeBack(ctx context.Context, dry bool) {
-	first, last := a.readStoreMarker()
-	if first == 0 || dry {
+	if !dry {
+		a.selfClear(ctx, storeMarker, storeSubject, "store.up")
+	}
+}
+
+// configState alerts while vigia.yaml is refused (the run goes on with the last good copy) and
+// clears when it is accepted again. The reason is in the log, not in the message.
+func (a *app) configState(ctx context.Context, dry bool) {
+	f := a.file.Load()
+	if dry {
 		return
 	}
-	if last != 0 { // announced: say it is over
-		ev := alert.Event{Kind: alert.Recovery, Label: a.cfg.Label, Check: storeCheck, Subject: storeSubject,
-			Msg: a.lang.T("store.up", time.Since(time.Unix(first, 0)).Round(time.Minute).String())}
-		if err := a.send(ctx, []alert.Event{ev}); err != nil {
-			a.log("send: %v", err) // keep the marker: try again next run
-			return
-		}
+	if f != nil && f.Err != nil {
+		a.selfAlert(ctx, configMarker, configSubject, a.lang.T("config.refused"))
+		return
 	}
-	if err := os.Remove(a.storeMarkerPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		a.log("%s: %v", storeMarker, err)
-	}
+	a.selfClear(ctx, configMarker, configSubject, "config.ok")
 }

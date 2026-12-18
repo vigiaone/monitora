@@ -17,6 +17,7 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/testdb"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/vfile"
 )
 
 // apiWorld: a vigia directory with an inventory, a declared check carrying a secret in its
@@ -217,5 +218,58 @@ func TestAPIBeforeFirstRun(t *testing.T) {
 	}
 	if _, err := os.Stat(cfg.DB); err == nil && !testdb.Postgres() {
 		t.Fatal("serve created the database")
+	}
+}
+
+// TestAPIFollowsVigiaYAML: serve reads vigia.yaml on every request (a pipeline's change shows
+// without a restart), marks the file's acks read-only, falls back to the last good copy, never
+// writes that copy, and keeps what it had when nothing passes.
+func TestAPIFollowsVigiaYAML(t *testing.T) {
+	ts, s, tok := apiWorld(t)
+	dir := s.app.cfg.Dir
+	p := filepath.Join(dir, "vigia.yaml")
+	s.app.filePath = p
+	if _, v := apiGet(t, ts.URL+"/api/v1/config", tok); v["source"] != "legacy" {
+		t.Fatalf("config before the file: %v", v)
+	}
+	yml := "hosts:\n  - {alias: web-1, label: web}\n  - {alias: cache-1, label: cache}\nacks:\n  - {host: web, check: disk, subject: /, mode: daily}\n"
+	_ = os.WriteFile(p, []byte(yml), 0o600)
+	_, v := apiGet(t, ts.URL+"/api/v1/hosts", tok)
+	if hs := v["hosts"].([]any); len(hs) != 2 || hs[1].(map[string]any)["label"] != "cache" {
+		t.Fatalf("hosts after the file: %v", v)
+	}
+	_, v = apiGet(t, ts.URL+"/api/v1/acks", tok)
+	found := false
+	for _, a := range v["acks"].([]any) {
+		m := a.(map[string]any)
+		if m["host"] == "web" && m["check"] == "disk" {
+			found = m["read_only"] == true && m["mode"] == "86400"
+		}
+		if m["host"] == "db" && m["read_only"] != false {
+			t.Errorf("database ack marked read-only: %v", m)
+		}
+	}
+	if !found {
+		t.Errorf("file ack: %v", v)
+	}
+	_, v = apiGet(t, ts.URL+"/api/v1/config", tok)
+	if v["source"] != "file" || v["from_last_good"] != false || len(v["digest"].(string)) != 16 {
+		t.Errorf("config: %v", v)
+	}
+	if _, err := os.Stat(filepath.Join(dir, vfile.LastGoodName)); err == nil {
+		t.Error("serve wrote the last good copy")
+	}
+	// broken, no copy: the API keeps the file it had
+	_ = os.WriteFile(p, []byte("hosts: [{alias: \"no good\"}]\n"), 0o600)
+	if _, v = apiGet(t, ts.URL+"/api/v1/hosts", tok); len(v["hosts"].([]any)) != 2 {
+		t.Errorf("hosts with a broken file: %v", v)
+	}
+	// broken, with a copy (the runner keeps one): the copy, and the API says so
+	_ = os.WriteFile(filepath.Join(dir, vfile.LastGoodName), []byte("hosts:\n  - {alias: only-1}\n"), 0o600)
+	if _, v = apiGet(t, ts.URL+"/api/v1/hosts", tok); len(v["hosts"].([]any)) != 1 {
+		t.Errorf("hosts from the copy: %v", v)
+	}
+	if _, v = apiGet(t, ts.URL+"/api/v1/config", tok); v["from_last_good"] != true {
+		t.Errorf("config from the copy: %v", v)
 	}
 }

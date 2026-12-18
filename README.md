@@ -113,6 +113,34 @@ vigia acks
 An acked alert does not send its first message; `mute` also swallows the recovery. The ack
 **clears itself** when the alert recovers (the next break is news again) or when it expires.
 
+## Configuration file (`vigia.yaml`)
+
+Since 2.3, one file holds the settings, thresholds, profiles, hosts, checks and permanent acks
+([decision 0005](docs/decisions/0005-vigia-yaml.md)); a pipeline can write it. Copy
+[`vigia.yaml.example`](vigia.yaml.example) to `vigia.yaml` (gitignored), or convert what you
+have:
+
+```sh
+vigia config import --dir DIR > /tmp/vigia.yaml   # prints; writes nothing
+# review it, move it to DIR/vigia.yaml, remove the variables it lists from watch.env
+vigia config --dir DIR                             # says which source is in use
+```
+
+- Precedence: defaults < environment < `watch.env` < `vigia.yaml` < profile. Secrets, file
+  paths, `VIGIA_DB`, `VIGIA_LISTEN` and the notification channels (URLs, targets, tokens) stay
+  in `watch.env`, so a broken file can still alert; any other key is refused.
+- Acks in the file are permanent and read-only: a recovery does not clear them and
+  `ack`/`unack` refuse them (`vigia acks` marks them `(vigia.yaml)`). Acks from the CLI stay in
+  the database, editable.
+- A broken file does not stop the watch: `run` goes on with the last file it accepted
+  (`DIR/.vigia.yaml.lastgood`) and alerts "vigia.yaml refused", every 6 hours until it is fixed;
+  the reason is in the log. With no good copy the run does not happen, but it alerts and the
+  heartbeat goes down.
+- `serve` re-reads the file on each request; `GET /api/v1/config` says which source it uses.
+
+Without `vigia.yaml` the files below are read as before (deprecated; removed in a later major
+version).
+
 ## Inventory and profiles
 
 `hosts.list`: one host per line, `alias [label] [profile]`; `#` comments.
@@ -237,7 +265,8 @@ hosts goes through your edge with TLS.
 
 ## Configuration (`watch.env`)
 
-Plain `KEY=value` lines (read without a shell; anything that needs expansion is refused). See
+The settings below marked in [`vigia.yaml.example`](vigia.yaml.example) may also go in
+`vigia.yaml` (which wins); secrets and paths only here. Plain `KEY=value` lines (read without a shell; anything that needs expansion is refused). See
 [`watch.env.example`](watch.env.example).
 
 | Var | Default | Description |
@@ -263,6 +292,7 @@ Plain `KEY=value` lines (read without a shell; anything that needs expansion is 
 | `VIGIA_TOKENS` | `DIR/tokens.json` | the API's tokens |
 | `VIGIA_LATE_MINUTES` | `45` | `serve`'s health degrades when the last run is older |
 | `VIGIA_DB` | `DIR/state.db` | the state: a SQLite file or a `postgres://` DSN ([decision 0004](docs/decisions/0004-postgresql-state.md)) |
+| `VIGIA_CONFIG` | `DIR/vigia.yaml` | the configuration file ([decision 0005](docs/decisions/0005-vigia-yaml.md)) |
 | `WATCH_HOSTS`, `VIGIA_CHECKS`, `VIGIA_LOG` | `DIR/…` | file locations (`VIGIA_LOG=-` = stderr only) |
 | `VIGIA_SSH_CONFIG`, `VIGIA_KNOWN_HOSTS` | `~/.ssh/…` | ssh files |
 

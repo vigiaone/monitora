@@ -6,7 +6,7 @@ and how to deploy it; this file says how to change it without making it noisy or
 ## What it is
 
 A Go fleet watcher run from a timer (every ~20 min) on a runner host. It reads an inventory
-(`hosts.list`), runs the built-in checks and the ones declared in `checks.toml` against each host
+(`vigia.yaml`, or the older `hosts.list`), runs the built-in checks and the ones declared there against each host
 (`local`, ssh, `lxc:<node>:<vmid>` through `pct exec`, `vm:<node>:<vmid>` through
 `qm guest exec`), keeps a state per host+check+subject in PostgreSQL or SQLite, and notifies (Mastodon DM,
 Mattermost, ntfy) only when a state changes, plus periodic reminders.
@@ -39,17 +39,18 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
 | `serve.go` | `vigia serve`: the read-only API on goweb's `api.Router` behind `auth.RequireBearer` (tokens only) |
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `Dockerfile` | the image, `serve` only (`run` needs the operator's ssh keys and stays on the host) |
-| `internal/config` | defaults < env < `watch.env` < profile; `watch.env` and profiles parsed without a shell |
+| `internal/config` | defaults < env < `watch.env` < `vigia.yaml` < profile; `watch.env` and profiles parsed without a shell |
+| `internal/vfile` | `vigia.yaml` (decision 0005): keys → variables, validation, the last good copy, `config import` (`convert.go`) |
 | `internal/inventory` | `hosts.list` |
 | `internal/remote` | ssh_config subset, the SSH pool (one connection per alias, known_hosts enforced), targets, the PVE guard |
 | `internal/checks` | the `Check` interface, built-ins (reach, disk+inode, mem, load), declared checks from `checks.toml` |
 | `internal/state` | the state machine (`Step`), the bash-compatible `Key`, the store (PostgreSQL or SQLite, decision 0004), acks, imports, GC |
-| `storedown.go` | the alert when the state database does not answer, deduplicated by `DIR/.store-down` |
+| `storedown.go` | alerts about vigia itself (state database down, `vigia.yaml` refused), deduplicated by marker files in DIR |
 | `internal/testdb` | each test's database: SQLite, or PostgreSQL with `GOWEB_TEST_BACKEND=postgres` |
 | `internal/sweep` | parallel collection in inventory order, `Apply` (state machine over observations), the report table |
 | `internal/alert` | digest, Mastodon thread split, ntfy mapping, Kuma push, the `Sender` (channels are goweb `notify`) |
 | `internal/i18n` | every text in en and pt (pt = bolha-watch's texts byte for byte) |
-| `checks.toml.example`, `watch.env.example`, `hosts.list.example` | templates for the local files |
+| `vigia.yaml.example`, `checks.toml.example`, `watch.env.example`, `hosts.list.example` | templates for the local files (`TestExampleParses`) |
 | `docs/decisions/` | decisions that are expensive to change |
 
 ## Rules a change must keep
@@ -71,11 +72,13 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
 6. **known_hosts is enforced and never written.**
 7. **Secrets only in `watch.env`** (chmod 600, gitignored), never in logs or errors (URLs are
    reduced to scheme://host). No host name, URL or IP of a real fleet in the repository:
-   `checks.toml`, `hosts.list`, `state.db` are gitignored; examples use placeholders.
+   `vigia.yaml`, `checks.toml`, `hosts.list`, `state.db` are gitignored; examples use placeholders.
 8. **Both languages**: every text in `internal/i18n` in en and pt (`TestTextsInBothLanguages`).
    Changing a pt text changes what people already receive: don't, unless that is the point.
-9. **New settings** are validated in `config.Load`, listed in the README table and
-   `watch.env.example`. A new per-host threshold also goes into `TunableNames`.
+9. **New settings** are validated in `config.LoadWith`, listed in the README table and
+   `watch.env.example`, and, unless secret or a path, get a key in `vfile.fileKeys`, the
+   `Settings`/`Thresholds` structs, `vigia.yaml.example` and a test. A new per-host threshold
+   also goes into `TunableNames`.
 10. **Measured text is untrusted.** `Host.Report` strips control characters; the `Sender`
     defangs "@" and escapes Mattermost markup; URLs shown in messages go through `RedactURL`.
     Keep those three where they are (`TestNoMentionInjection`, `TestControlCharsStripped`,
@@ -88,9 +91,13 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
     `s.q`, nothing SQLite-only, lists sorted in Go (the two collate differently), a new
     PostgreSQL table or column is a new migration in `pgMigrations`. Run the tests on both:
     `GOWEB_TEST_BACKEND=postgres GOWEB_TEST_POSTGRES=postgres://... go test -p 1 ./...`.
-13. **A broken state database still alerts** (`TestStoreDownStillAlerts`): never let a
-    database error end a run silently.
-14. Code, comments, commits and the README in English.
+13. **A broken state database or config file still alerts** (`TestStoreDownStillAlerts`,
+    `TestConfigRefusedStillAlerts`): never let either end a run silently. Only `run` writes
+    `.vigia.yaml.lastgood`, after the whole configuration passed.
+14. **The file wins and is read-only** (decision 0005): its acks are never deleted by a
+    recovery, `unack` or the API (`TestRunFromYAML`); `config import` never renames a label
+    (`TestConfigImportReadsTheSame`).
+15. Code, comments, commits and the README in English.
 
 ## Releasing
 

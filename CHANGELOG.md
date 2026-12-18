@@ -3,6 +3,21 @@
 All notable changes to vigia (the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.3.0 — 2026-12-18
+
+### Added
+- **`vigia.yaml`**: settings, thresholds, profiles, hosts, checks and permanent acks in one file
+  a pipeline can write (decision 0005). Secrets, paths and the notification channels stay in
+  `watch.env`; an unknown key is refused. Without it, the old files are read as before (deprecated).
+- `vigia config import` prints the `vigia.yaml` equivalent to what you have, without renaming
+  any label (so no state starts over); `vigia config` says which source is in use.
+- **A broken `vigia.yaml` does not stop the watch**: the run goes on with the last file it
+  accepted and alerts "vigia.yaml refused" every 6 hours until it is fixed, then a recovery.
+  With no good copy it alerts and the heartbeat goes down.
+- Permanent acks in the file: a recovery does not clear them; `ack`/`unack` refuse them.
+- API: `GET /api/v1/config` (the configuration's source, digest, last good copy); acks carry
+  `read_only`. `serve` re-reads `vigia.yaml` on each request.
+
 ## 2.2.0 — 2026-12-18
 
 ### Added
