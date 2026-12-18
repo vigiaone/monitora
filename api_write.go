@@ -31,6 +31,8 @@ func (s *server) writeFail(w http.ResponseWriter, err error) {
 		api.Error(w, http.StatusBadRequest, api.CodeInvalid, "")
 	case errors.Is(err, errNotFound):
 		api.Error(w, http.StatusNotFound, api.CodeNotFound, "")
+	case errors.Is(err, errTooSoon):
+		api.Error(w, http.StatusTooManyRequests, "too_soon", "a requested run finished less than 5 minutes ago")
 	case errors.Is(err, errFromFile):
 		api.Error(w, http.StatusConflict, "read_only", "the ack is in vigia.yaml: change the file")
 	default:

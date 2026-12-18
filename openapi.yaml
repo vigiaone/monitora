@@ -194,7 +194,7 @@ paths:
               additionalProperties: false
               properties:
                 key: {type: string}
-                mode: {type: string, description: "mute (default), daily, weekly, hourly or seconds."}
+                mode: {type: string, description: "mute (default), daily, weekly, hourly or seconds (at least 3600)."}
                 for: {type: string, description: "How long, e.g. 7d or 12h; empty: until removed."}
       responses:
         "201": {description: The ack.}
@@ -237,6 +237,11 @@ paths:
                   created: {type: boolean}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "429":
+          description: A requested run finished less than 5 minutes ago (`too_soon`); the timer's own runs do not count.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Problem"}
   /api/v1/config:
     get:
       tags: [meta]

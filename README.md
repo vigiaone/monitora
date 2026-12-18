@@ -341,7 +341,7 @@ The settings below marked in [`vigia.yaml.example`](vigia.yaml.example) may also
 | `VIGIA_USERS_FILE` | `DIR/users.json` | local accounts (`vigia user`) |
 | `VIGIA_TOTP_LEVEL` | `admin` | local: TOTP required from this level up (`viewer`, `editor`, `admin`, `off`) |
 | `VIGIA_SESSION_TTL` | `4h` | how long a sign-in lasts |
-| `VIGIA_TRUSTED_PROXIES` | empty | whose `X-Forwarded-For` to believe: the address the edge connects from, as the container sees it |
+| `VIGIA_TRUSTED_PROXIES` | empty | whose `X-Forwarded-For` to believe: the address the edge connects from, as the container sees it. Used by the sign-in and by the API's failure limit (without it every caller behind the proxy shares one address) |
 | `VIGIA_DB` | `DIR/state.db` | the state: a SQLite file or a `postgres://` DSN ([decision 0004](docs/decisions/0004-postgresql-state.md)) |
 | `VIGIA_CONFIG` | `DIR/vigia.yaml` | the configuration file ([decision 0005](docs/decisions/0005-vigia-yaml.md)) |
 | `WATCH_HOSTS`, `VIGIA_CHECKS`, `VIGIA_LOG` | `DIR/…` | file locations (`VIGIA_LOG=-` = stderr only) |

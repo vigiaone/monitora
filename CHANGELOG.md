@@ -3,6 +3,22 @@
 All notable changes to vigia (the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.4.1 — 2026-12-18
+
+### Security
+- The read API's failure limit now counts per client behind the proxy (`VIGIA_TRUSTED_PROXIES`):
+  before, five bad tokens from anyone made every caller, good tokens included, get 429 for
+  15 minutes, because they all arrived from the gateway's address.
+- An ack set from the panel or the API asks for at least an hour between reminders (`mode` in
+  seconds below 3600 is refused): a shorter one plus "run now" could resend every alert each minute.
+- A run request is refused (429 `too_soon`) for 5 minutes after a requested run finished; the
+  timer's runs do not count.
+- The panel's return address after a POST refuses every control character, not only CR and LF.
+
+### Changed
+- The panel's header is the family's: release notes, the account, accounts (admins) and
+  sign-out at the top, as in rastreia; the footer keeps the version, the source and the site.
+
 ## 2.4.0 — 2026-12-18
 
 ### Added

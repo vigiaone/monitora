@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
@@ -169,6 +170,10 @@ func TestPanelPages(t *testing.T) {
 		}
 	}
 	_, body := w.get(t, w.user, "/?lang=en")
+	// the family's header: release notes, the account, sign-out; accounts only for admins
+	if !strings.Contains(body, `href="/account"`) || !strings.Contains(body, `action="/logout"`) || !strings.Contains(body, `href="/release-notes"`) || strings.Contains(body, `href="/admin/users"`) {
+		t.Error("header: account, sign-out and release notes for everyone, accounts for admins only")
+	}
 	for _, want := range []string{"alerting", ">web<", "/", ">db<", "muted"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("overview lacks %q", want)
@@ -314,6 +319,8 @@ func TestAPIWritesNeedScope(t *testing.T) {
 		`{"key":"` + state.Key("db", "load", "load15") + `"}`: 409,
 		`{"key":"../../etc"}`:                                 400,
 		`{"key":"` + key + `","mode":"never"}`:                400,
+		`{"key":"` + key + `","mode":"1"}`:                    400, // a reminder every second
+		`{"key":"` + key + `","mode":"3599"}`:                 400,
 		`{"key":"` + key + `","extra":1}`:                     400,
 	} {
 		if code := apiCall(t, c, "POST", u+"/acks", acksOnly, body); code != want {
@@ -334,6 +341,60 @@ func TestAPIWritesNeedScope(t *testing.T) {
 	}
 	if rr, ok, _ := w.store(t).GetRunRequest(); !ok || rr.By != "token:bot-runs" {
 		t.Errorf("request: %+v", rr)
+	}
+	// the runner took it and ran: the next request waits runCooldown
+	st, err := state.Open(w.dbPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, ok, err := st.TakeRunRequest(); !ok || err != nil {
+		t.Fatal("no request to take")
+	}
+	now := time.Now().Unix()
+	if err := st.SetLastRun(state.LastRun{At: now - 60, Status: "ok", RequestedBy: "token:bot-runs"}); err != nil {
+		t.Fatal(err)
+	}
+	if code := apiCall(t, c, "POST", u+"/runs", runsOnly, ""); code != 429 {
+		t.Errorf("POST /runs a minute after a requested run: %d, want 429", code)
+	}
+	if err := st.SetLastRun(state.LastRun{At: now - 60, Status: "ok"}); err != nil { // the timer's run
+		t.Fatal(err)
+	}
+	if code := apiCall(t, c, "POST", u+"/runs", runsOnly, ""); code != 202 {
+		t.Errorf("POST /runs after the timer's run: %d, want 202", code)
+	}
+}
+
+// TestAPIFailuresCountPerClient: behind the proxy, five bad tokens from one client must not
+// lock out the others (they all arrive from the proxy's address).
+func TestAPIFailuresCountPerClient(t *testing.T) {
+	_, base, readTok := apiWorld(t)
+	cfg, err := config.Load(base.app.cfg.Dir, []string{"VIGIA_LANG=en", "VIGIA_DB=" + base.app.cfg.DB, "VIGIA_TRUSTED_PROXIES=192.0.2.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := (&app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}).newServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.handler()
+	call := func(client, tok string) int {
+		r := httptest.NewRequest("GET", "/api/v1/problems", nil) // RemoteAddr 192.0.2.1, the proxy
+		r.Header.Set("X-Forwarded-For", client)
+		r.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec.Code
+	}
+	for i := 0; i < 8; i++ {
+		call("203.0.113.9", "vigia_wrong")
+	}
+	if code := call("203.0.113.9", "vigia_wrong"); code != 429 {
+		t.Errorf("the failing client: %d, want 429", code)
+	}
+	if code := call("198.51.100.7", readTok); code != 200 {
+		t.Errorf("another client with a good token: %d, want 200", code)
 	}
 }
 

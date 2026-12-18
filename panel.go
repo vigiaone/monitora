@@ -80,6 +80,7 @@ type page struct {
 	T                           map[string]string
 	User                        *auth.User
 	Editor                      bool
+	Local, Admin                bool // a local account: links to /account; admins to /admin/users
 	CSRF                        template.HTML
 	Flash                       string // a T key
 	FlashBad                    bool
@@ -122,6 +123,8 @@ func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	if u, ok := s.auth.User(r); ok {
 		p.User = &u
 		p.Editor = u.Level >= auth.Editor
+		p.Local = u.Provider == "local"
+		p.Admin = p.Local && u.Level >= auth.Admin
 	}
 	if p.User != nil {
 		p.CSRF = s.auth.CSRFInput(w, r)
@@ -135,7 +138,7 @@ func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 // flashes are the messages a POST may leave (?msg=), each a T key.
 var flashes = map[string]string{
 	"acked": "flash_acked", "unacked": "flash_unacked", "requested": "flash_requested", "waiting": "flash_waiting",
-	"err-file": "flash_file", "err-gone": "flash_gone", "err-input": "flash_input", "err-db": "flash_db",
+	"err-file": "flash_file", "err-gone": "flash_gone", "err-input": "flash_input", "err-db": "flash_db", "err-soon": "flash_soon",
 }
 
 func (s *server) render(w http.ResponseWriter, name string, p page) {
@@ -572,7 +575,7 @@ func (s *server) pageNotes(w http.ResponseWriter, r *http.Request) {
 // back sends the person to the page the form came from (same site only), with a message.
 func back(w http.ResponseWriter, r *http.Request, msg string) {
 	next := r.PostFormValue("next")
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.IndexFunc(next, func(c rune) bool { return c == '\\' || c < 0x20 || c == 0x7f }) >= 0 {
 		next = "/"
 	}
 	sep := "?"
@@ -594,6 +597,8 @@ func (s *server) actionMsg(err error) string {
 		return "err-gone"
 	case errors.Is(err, errBadInput):
 		return "err-input"
+	case errors.Is(err, errTooSoon):
+		return "err-soon"
 	}
 	s.app.log("panel action: %v", err)
 	return "err-db"

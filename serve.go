@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"os/signal"
@@ -51,6 +52,13 @@ type server struct {
 // variables as the family's other apps: VIGIA_AUTH, VIGIA_SECRET, VIGIA_AUTH_KEY...).
 func (a *app) newServer() (*server, error) {
 	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	// the API's failure limit counts per client: behind the proxy that is X-Forwarded-For,
+	// otherwise every caller shares the gateway's address and five bad tokens lock out all
+	proxies, err := auth.ParseProxies(a.cfg.Get("VIGIA_TRUSTED_PROXIES"))
+	if err != nil {
+		return nil, fmt.Errorf("VIGIA_TRUSTED_PROXIES: %w", err)
+	}
+	s.tk.TrustedProxies = proxies
 	if a.cfg.Get("VIGIA_BASE_URL") == "" {
 		return s, nil
 	}

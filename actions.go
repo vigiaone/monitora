@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"regexp"
+	"strconv"
+	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
@@ -17,6 +19,7 @@ var (
 	errNotFound = errors.New("not found")
 	errFromFile = errors.New("in vigia.yaml")
 	errBadInput = errors.New("bad input")
+	errTooSoon  = errors.New("too soon")
 )
 
 // reKey is state.Key's alphabet: an ack names a stored key, never a free-form triple.
@@ -56,7 +59,7 @@ func (s *server) doAck(key, mode, forr, by string) (state.Ack, error) {
 		return state.Ack{}, errBadInput
 	}
 	rn, ok := state.ParseMode(mode)
-	if !ok {
+	if !ok || !minMode(rn) {
 		return state.Ack{}, errBadInput
 	}
 	var until int64
@@ -118,13 +121,32 @@ func (s *server) doUnack(key, by string) error {
 	return nil
 }
 
-// doRequestRun asks the runner host for a run now; one request waits at most.
+// minAckSeconds is the shortest reminder an ack set here may ask for (the file may ask less):
+// a shorter one plus "run now" would resend every alert each minute.
+const minAckSeconds = 3600
+
+// minMode: mute and the named modes pass; a number of seconds must be at least minAckSeconds.
+func minMode(rn string) bool {
+	n, err := strconv.ParseInt(rn, 10, 64)
+	return err != nil || n == 0 || n >= minAckSeconds
+}
+
+// runCooldown is how long after a requested run the next request is refused.
+const runCooldown = 5 * time.Minute
+
+// doRequestRun asks the runner host for a run now; one request waits at most, and not
+// within runCooldown of the last requested run (each one opens ssh to the whole fleet).
 func (s *server) doRequestRun(by string) (state.RunRequest, bool, error) {
 	st, release, err := s.writable()
 	if err != nil {
 		return state.RunRequest{}, false, err
 	}
 	defer release()
+	if lr, ok, err := st.GetLastRun(); err == nil && ok && lr.RequestedBy != "" && s.now().Unix()-lr.At < int64(runCooldown/time.Second) {
+		if _, waiting, _ := st.GetRunRequest(); !waiting {
+			return state.RunRequest{}, false, errTooSoon
+		}
+	}
 	rr, created, err := st.RequestRun(by, s.now().Unix())
 	if err == nil && created {
 		s.app.log("run requested by %s", by)

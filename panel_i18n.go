@@ -13,10 +13,11 @@ var panelT = map[string]map[string]string{
 		"nav_config":   "configuração",
 		"source":       "código-fonte",
 		"part_of":      "parte do",
-		"signed_in_as": "conectado como",
+		"account":      "minha conta",
+		"users":        "contas",
 		"sign_out":     "sair",
 		"sign_in":      "entrar",
-		"notes":        "notas de versão",
+		"notes":        "Novidades",
 		"notes_lede":   "O que mudou em cada versão do vigia.",
 		"back_home":    "voltar ao início",
 
@@ -124,6 +125,7 @@ var panelT = map[string]map[string]string{
 		"flash_file":      "Esse ack está no vigia.yaml: mude no arquivo.",
 		"flash_gone":      "Esse item não existe mais (ou o ack já tinha saído).",
 		"flash_input":     "Pedido inválido.",
+		"flash_soon":      "Uma rodada pedida terminou há menos de 5 minutos: espere um pouco.",
 		"flash_db":        "O banco de estado não respondeu. Tente de novo em instantes.",
 
 		"err_notfound":  "Página não encontrada.",
@@ -146,10 +148,11 @@ var panelT = map[string]map[string]string{
 		"nav_config":   "configuration",
 		"source":       "source code",
 		"part_of":      "part of",
-		"signed_in_as": "signed in as",
+		"account":      "my account",
+		"users":        "accounts",
 		"sign_out":     "sign out",
 		"sign_in":      "sign in",
-		"notes":        "release notes",
+		"notes":        "Release notes",
 		"notes_lede":   "What changed in each version of vigia.",
 		"back_home":    "back to the start",
 
@@ -257,6 +260,7 @@ var panelT = map[string]map[string]string{
 		"flash_file":      "This ack is in vigia.yaml: change it in the file.",
 		"flash_gone":      "This item no longer exists (or the ack was already gone).",
 		"flash_input":     "Invalid request.",
+		"flash_soon":      "A requested run finished less than 5 minutes ago: wait a little.",
 		"flash_db":        "The state database did not answer. Try again in a moment.",
 
 		"err_notfound":  "Page not found.",
