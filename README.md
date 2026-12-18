@@ -253,11 +253,20 @@ PostgreSQL). The image
 # container gets it read-write (SQLite's WAL needs the -shm file) and nothing else of DIR
 docker run -d --name vigia-api --restart unless-stopped --read-only --cap-drop ALL \
   --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
-  -v "$HOME/vigia/db:/data/db" -v "$HOME/vigia/hosts.list:/data/hosts.list:ro" \
-  -v "$HOME/vigia/checks.toml:/data/checks.toml:ro" \
+  -v "$HOME/vigia/db:/data/db" -v "$HOME/vigia/vigia.yaml:/data/vigia.yaml:ro" \
   -e VIGIA_DB=/data/db/state.db -e VIGIA_TOKENS=/data/db/tokens.json \
   --network apps -p 127.0.0.1:8096:8080 registry.gutocarvalho.net/images/vigia:X.Y.Z-BUILD
 docker exec vigia-api /vigia token add cve-watch
+```
+
+(With the older files, mount `hosts.list` and `checks.toml` read-only instead of `vigia.yaml`.)
+For the panel add its variables (secrets from a file only root reads) and keep the accounts on
+the writable mount:
+
+```sh
+  --env-file "$HOME/vigia/panel.env" \      # VIGIA_BASE_URL, VIGIA_AUTH, VIGIA_SECRET, VIGIA_AUTH_KEY...
+  -e VIGIA_USERS_FILE=/data/db/users.json \
+docker exec -i vigia-api /vigia user add ana editor --password-stdin < pw.txt
 ```
 
 Plain HTTP on a private network: other apps reach it by container name; anything that crosses
@@ -326,6 +335,13 @@ The settings below marked in [`vigia.yaml.example`](vigia.yaml.example) may also
 | `VIGIA_LISTEN` | `:8080` | `serve`'s address |
 | `VIGIA_TOKENS` | `DIR/tokens.json` | the API's tokens |
 | `VIGIA_LATE_MINUTES` | `45` | `serve`'s health degrades when the last run is older |
+| `VIGIA_BASE_URL` | empty | the panel's public URL; empty = no panel and no writes |
+| `VIGIA_AUTH` | `mastodon` | the panel's sign-in: `local`, `oidc` or `mastodon` (goweb's variables: `VIGIA_INSTANCE`, `VIGIA_OIDC_ISSUER`, `VIGIA_CLIENT_ID`, `VIGIA_CLIENT_SECRET`, `VIGIA_ROLES`) |
+| `VIGIA_SECRET`, `VIGIA_AUTH_KEY` | — | 32+ characters each: cookies, and (local) TOTP secrets. Secrets |
+| `VIGIA_USERS_FILE` | `DIR/users.json` | local accounts (`vigia user`) |
+| `VIGIA_TOTP_LEVEL` | `admin` | local: TOTP required from this level up (`viewer`, `editor`, `admin`, `off`) |
+| `VIGIA_SESSION_TTL` | `4h` | how long a sign-in lasts |
+| `VIGIA_TRUSTED_PROXIES` | empty | whose `X-Forwarded-For` to believe: the address the edge connects from, as the container sees it |
 | `VIGIA_DB` | `DIR/state.db` | the state: a SQLite file or a `postgres://` DSN ([decision 0004](docs/decisions/0004-postgresql-state.md)) |
 | `VIGIA_CONFIG` | `DIR/vigia.yaml` | the configuration file ([decision 0005](docs/decisions/0005-vigia-yaml.md)) |
 | `WATCH_HOSTS`, `VIGIA_CHECKS`, `VIGIA_LOG` | `DIR/…` | file locations (`VIGIA_LOG=-` = stderr only) |

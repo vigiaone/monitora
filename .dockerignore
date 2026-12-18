@@ -4,6 +4,9 @@
 !VERSION
 !*.go
 !openapi.yaml
+!CHANGELOG.md
+!templates/
+!assets/
 !internal/
 *_test.go
 internal/**/*_test.go

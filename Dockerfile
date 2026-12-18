@@ -1,11 +1,13 @@
-# The image runs only `vigia serve`, the read-only API. `vigia run` stays on the host: it needs
+# The image runs only `vigia serve`: the API and, with VIGIA_BASE_URL, the panel. `vigia run` stays on the host: it needs
 # the operator's ssh keys and agent, which never go into a container.
 # --- build -------------------------------------------------------------------
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.* VERSION ./
 RUN go mod download
-COPY *.go openapi.yaml ./
+COPY *.go openapi.yaml CHANGELOG.md ./
+COPY templates ./templates
+COPY assets ./assets
 COPY internal ./internal
 ARG BUILD=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.build=${BUILD}" -o /vigia .
@@ -13,7 +15,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.build=${BUILD}" -o 
 # --- runtime -----------------------------------------------------------------
 # distroless static: no shell, ca-certs and a nonroot user. Run it as the uid that owns the
 # state database (--user), with the database's directory mounted read-write (SQLite's WAL
-# needs its -shm file) and hosts.list / checks.toml read-only. No watch.env: serve holds no secret.
+# needs its -shm file) and vigia.yaml read-only. No watch.env: the panel's sign-in variables come
+# with -e/--env-file, its accounts file on a writable mount (VIGIA_USERS_FILE).
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /vigia /vigia
 USER 65532:65532

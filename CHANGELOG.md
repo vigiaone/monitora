@@ -15,6 +15,7 @@ All notable changes to vigia (the `watch` fleet watcher). Versions follow
 - `vigia run --if-requested`, for a minute timer: runs only when a run was asked for, silent
   otherwise. A requested run ignores the quiet window; the last run says who asked.
 - Release notes at `/release-notes`.
+- The image carries the panel's templates, assets and release notes.
 
 ## 2.3.0 — 2026-12-18
 
