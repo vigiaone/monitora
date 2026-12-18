@@ -216,7 +216,8 @@ curl -sS -H "Authorization: Bearer $VIGIA_API_TOKEN" http://vigia-api:8080/api/v
 ```
 
 `serve` never takes the lock, writes the state, measures or sends, and needs no `watch.env`: it
-holds no secret. It opens the database read-only per request. The image
+holds no secret. It opens the database read-only (a SQLite file per request; one read-only
+pool on PostgreSQL). The image
 (`registry.gutocarvalho.net/images/vigia:X.Y.Z-BUILD`) runs only `serve`:
 
 ```sh
@@ -261,7 +262,8 @@ Plain `KEY=value` lines (read without a shell; anything that needs expansion is 
 | `VIGIA_LISTEN` | `:8080` | `serve`'s address |
 | `VIGIA_TOKENS` | `DIR/tokens.json` | the API's tokens |
 | `VIGIA_LATE_MINUTES` | `45` | `serve`'s health degrades when the last run is older |
-| `WATCH_HOSTS`, `VIGIA_CHECKS`, `VIGIA_DB`, `VIGIA_LOG` | `DIR/…` | file locations (`VIGIA_LOG=-` = stderr only) |
+| `VIGIA_DB` | `DIR/state.db` | the state: a SQLite file or a `postgres://` DSN ([decision 0004](docs/decisions/0004-postgresql-state.md)) |
+| `WATCH_HOSTS`, `VIGIA_CHECKS`, `VIGIA_LOG` | `DIR/…` | file locations (`VIGIA_LOG=-` = stderr only) |
 | `VIGIA_SSH_CONFIG`, `VIGIA_KNOWN_HOSTS` | `~/.ssh/…` | ssh files |
 
 ## Deploy
@@ -294,6 +296,20 @@ crontab -e                                      # swap watch.sh for: vigia run -
 
 To keep the old texts, set `VIGIA_LANG=pt` and `WATCH_LABEL=<old name>` in `watch.env`.
 
+**Moving the state to PostgreSQL** ([decision 0004](docs/decisions/0004-postgresql-state.md)):
+an empty database, then, with the timer off:
+
+```sh
+cp state.db /tmp/state-before.db && vigia report --dir . > /tmp/before.txt
+# watch.env wins over the environment: set VIGIA_DB=postgres://vigia:...@127.0.0.1:5432/vigia there
+vigia import-sqlite --dir . /tmp/state-before.db
+vigia report --dir . | diff /tmp/before.txt -     # the same table
+```
+
+If the database stops answering, `run` sends "state database unreachable" (every 6 hours while
+it lasts, then a recovery) and the heartbeat goes down: watch the watcher with
+`VIGIA_KUMA_PUSH_URL`.
+
 ## Architecture
 
 **Why it exists.** A small fleet needs to hear about a full disk or a dead service before its
@@ -323,7 +339,7 @@ compares with the last state, and speaks only on a change.
 | Inventory | `internal/inventory` | `hosts.list` |
 | SSH and Proxmox guard | `internal/remote` | `~/.ssh/config`, `~/.ssh/known_hosts` (read only) |
 | Checks | `internal/checks` | `checks.toml` (site-specific, not versioned) |
-| State and acks | `internal/state` | `DIR/state.db` (SQLite) |
+| State and acks | `internal/state` | PostgreSQL or `DIR/state.db` (SQLite); `DIR/.store-down` while the database is down |
 | Collection and report | `internal/sweep` | none |
 | Alerts | `internal/alert` | sent through open/gcn/goweb `notify` |
 | Texts | `internal/i18n` | en and pt |

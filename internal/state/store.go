@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
+	"gitlab.gutocarvalho.net/open/gcn/goweb/dbkit"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
 )
 
@@ -36,15 +40,58 @@ var schema = []string{
 	`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
 }
 
-// Store is the SQLite file.
+// pgMigrations is the same schema on PostgreSQL (decision 0004). Times stay Unix seconds
+// (BIGINT): the state machine and the bash-compatible files count in seconds. Never edit a
+// released migration: add one.
+var pgMigrations = []pgkit.Migration{{Name: "vigia-1", SQL: `
+CREATE TABLE IF NOT EXISTS state (
+	key TEXT PRIMARY KEY,
+	label TEXT, check_name TEXT, subject TEXT,
+	state TEXT NOT NULL,
+	since BIGINT NOT NULL DEFAULT 0,
+	last_notify BIGINT NOT NULL DEFAULT 0,
+	last_seen BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS acks (
+	key TEXT PRIMARY KEY,
+	renotify TEXT NOT NULL,
+	until BIGINT NOT NULL DEFAULT 0,
+	label TEXT NOT NULL, check_name TEXT NOT NULL, subject TEXT NOT NULL,
+	created TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+`}}
+
+// IsDSN tells a PostgreSQL connection string from a SQLite file path.
+func IsDSN(target string) bool {
+	return strings.HasPrefix(target, "postgres://") || strings.HasPrefix(target, "postgresql://")
+}
+
+// Store is the database: PostgreSQL (a DSN) or a SQLite file.
 type Store struct {
 	DB       *sql.DB
 	ReadOnly bool
+	pg       bool
 }
 
-// Open opens (and creates) the database. readOnly opens an existing file without writing;
-// a missing file then gives an empty in-memory store, so `report` works before any run.
-func Open(path string, readOnly bool) (*Store, error) {
+// q writes a query for the store's database: SQL is written once, with ? placeholders.
+func (s *Store) q(query string) string { return dbkit.Rebind(s.DB, query) }
+
+// Postgres reports whether the store is PostgreSQL.
+func (s *Store) Postgres() bool { return s.pg }
+
+// Open opens (and creates) the database: target is a postgres:// DSN or a SQLite file.
+// readOnly never writes: on PostgreSQL every session is read-only and migrations are skipped;
+// on SQLite a missing file gives an empty in-memory store, so `report` works before any run.
+func Open(target string, readOnly bool) (*Store, error) {
+	if IsDSN(target) {
+		db, err := pgkit.Open(target, pgkit.Options{ReadOnly: readOnly}, pgMigrations...)
+		if err != nil {
+			return nil, err
+		}
+		return &Store{DB: db, ReadOnly: readOnly, pg: true}, nil
+	}
+	path := target
 	if readOnly {
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 			db, err := sqlitekit.Open(":memory:", false, schema...)
@@ -61,14 +108,18 @@ func Open(path string, readOnly bool) (*Store, error) {
 	return &Store{DB: db, ReadOnly: readOnly}, nil
 }
 
+// empty says whether err only means "nothing stored yet": a read-only store on a PostgreSQL
+// database no run has created the tables in (migrations are skipped when reading).
+func (s *Store) empty(err error) bool { return s.ReadOnly && dbkit.MissingTable(err) }
+
 // Close closes the database.
 func (s *Store) Close() error { return s.DB.Close() }
 
 // Get returns the entry of key (zero value when unknown).
 func (s *Store) Get(key string) (Entry, error) {
 	var e Entry
-	err := s.DB.QueryRow(`SELECT state, since, last_notify FROM state WHERE key=?`, key).Scan(&e.State, &e.Since, &e.LastNotify)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.DB.QueryRow(s.q(`SELECT state, since, last_notify FROM state WHERE key=?`), key).Scan(&e.State, &e.Since, &e.LastNotify)
+	if errors.Is(err, sql.ErrNoRows) || s.empty(err) {
 		return Entry{}, nil
 	}
 	return e, err
@@ -76,10 +127,10 @@ func (s *Store) Get(key string) (Entry, error) {
 
 // Put stores the entry and marks the key seen in run.
 func (s *Store) Put(key, label, check, subject string, e Entry, run int64) error {
-	_, err := s.DB.Exec(`INSERT INTO state(key, label, check_name, subject, state, since, last_notify, last_seen)
+	_, err := s.DB.Exec(s.q(`INSERT INTO state(key, label, check_name, subject, state, since, last_notify, last_seen)
 		VALUES(?,?,?,?,?,?,?,?)
 		ON CONFLICT(key) DO UPDATE SET label=excluded.label, check_name=excluded.check_name, subject=excluded.subject,
-			state=excluded.state, since=excluded.since, last_notify=excluded.last_notify, last_seen=excluded.last_seen`,
+			state=excluded.state, since=excluded.since, last_notify=excluded.last_notify, last_seen=excluded.last_seen`),
 		key, label, check, subject, e.State, e.Since, e.LastNotify, run)
 	return err
 }
@@ -94,19 +145,19 @@ func (s *Store) Touch(label, check string, run int64) error {
 	}
 	like := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
 	q := `UPDATE state SET last_seen=? WHERE (label=? AND (?='' OR check_name=?)) OR (label IS NULL AND key LIKE ? ESCAPE '\')`
-	_, err := s.DB.Exec(q, run, label, check, check, like)
+	_, err := s.DB.Exec(s.q(q), run, label, check, check, like)
 	return err
 }
 
 // NextRun increments and returns the run counter.
 func (s *Store) NextRun() (int64, error) {
 	var n int64
-	err := s.DB.QueryRow(`SELECT CAST(v AS INTEGER) FROM meta WHERE k='run'`).Scan(&n)
+	err := s.DB.QueryRow(s.q(`SELECT CAST(v AS BIGINT) FROM meta WHERE k='run'`)).Scan(&n)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
 	n++
-	_, err = s.DB.Exec(`INSERT INTO meta(k, v) VALUES('run', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, strconv.FormatInt(n, 10))
+	_, err = s.DB.Exec(s.q(`INSERT INTO meta(k, v) VALUES('run', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`), strconv.FormatInt(n, 10))
 	return n, err
 }
 
@@ -115,7 +166,7 @@ func (s *Store) GC(run int64, keep int) (int64, error) {
 	if keep <= 0 {
 		return 0, nil
 	}
-	r, err := s.DB.Exec(`DELETE FROM state WHERE last_seen < ?`, run-int64(keep))
+	r, err := s.DB.Exec(s.q(`DELETE FROM state WHERE last_seen < ?`), run-int64(keep))
 	if err != nil {
 		return 0, err
 	}
@@ -127,9 +178,9 @@ func (s *Store) GC(run int64, keep int) (int64, error) {
 // Ack returns the ack of key, or nil.
 func (s *Store) Ack(key string) (*Ack, error) {
 	a := Ack{Key: key}
-	err := s.DB.QueryRow(`SELECT renotify, until, label, check_name, subject, created FROM acks WHERE key=?`, key).
+	err := s.DB.QueryRow(s.q(`SELECT renotify, until, label, check_name, subject, created FROM acks WHERE key=?`), key).
 		Scan(&a.Renotify, &a.Until, &a.Label, &a.Check, &a.Subject, &a.Created)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || s.empty(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -158,22 +209,26 @@ func (s *Store) ActiveAck(key string, now int64) (*Ack, error) {
 
 // PutAck stores an ack (replacing the key's previous one).
 func (s *Store) PutAck(a Ack) error {
-	_, err := s.DB.Exec(`INSERT INTO acks(key, renotify, until, label, check_name, subject, created) VALUES(?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(s.q(`INSERT INTO acks(key, renotify, until, label, check_name, subject, created) VALUES(?,?,?,?,?,?,?)
 		ON CONFLICT(key) DO UPDATE SET renotify=excluded.renotify, until=excluded.until, label=excluded.label,
-			check_name=excluded.check_name, subject=excluded.subject, created=excluded.created`,
+			check_name=excluded.check_name, subject=excluded.subject, created=excluded.created`),
 		a.Key, a.Renotify, a.Until, a.Label, a.Check, a.Subject, a.Created)
 	return err
 }
 
 // DeleteAck removes key's ack; it reports whether there was one.
 func (s *Store) DeleteAck(key string) error {
-	_, err := s.DB.Exec(`DELETE FROM acks WHERE key=?`, key)
+	_, err := s.DB.Exec(s.q(`DELETE FROM acks WHERE key=?`), key)
 	return err
 }
 
 // Acks lists every ack, by key (the order of the bash glob).
 func (s *Store) Acks() ([]Ack, error) {
-	rows, err := s.DB.Query(`SELECT key, renotify, until, label, check_name, subject, created FROM acks ORDER BY key`)
+	// sorted here, not in SQL: SQLite and PostgreSQL collate differently
+	rows, err := s.DB.Query(s.q(`SELECT key, renotify, until, label, check_name, subject, created FROM acks`))
+	if s.empty(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +241,7 @@ func (s *Store) Acks() ([]Ack, error) {
 		}
 		out = append(out, a)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, rows.Err()
 }
 
@@ -226,8 +282,8 @@ func (s *Store) Import(stateDir, ackDir string, run int64) (ImportResult, error)
 			}
 			since, _ := strconv.ParseInt(p[1], 10, 64)
 			last, _ := strconv.ParseInt(p[2], 10, 64)
-			if _, err := tx.Exec(`INSERT INTO state(key, state, since, last_notify, last_seen) VALUES(?,?,?,?,?)
-				ON CONFLICT(key) DO UPDATE SET state=excluded.state, since=excluded.since, last_notify=excluded.last_notify, last_seen=excluded.last_seen`,
+			if _, err := tx.Exec(s.q(`INSERT INTO state(key, state, since, last_notify, last_seen) VALUES(?,?,?,?,?)
+				ON CONFLICT(key) DO UPDATE SET state=excluded.state, since=excluded.since, last_notify=excluded.last_notify, last_seen=excluded.last_seen`),
 				f.Name(), st, since, last, run); err != nil {
 				return res, err
 			}
@@ -253,9 +309,9 @@ func (s *Store) Import(stateDir, ackDir string, run int64) (ImportResult, error)
 				continue
 			}
 			until, _ := strconv.ParseInt(p[1], 10, 64)
-			if _, err := tx.Exec(`INSERT INTO acks(key, renotify, until, label, check_name, subject, created) VALUES(?,?,?,?,?,?,?)
+			if _, err := tx.Exec(s.q(`INSERT INTO acks(key, renotify, until, label, check_name, subject, created) VALUES(?,?,?,?,?,?,?)
 				ON CONFLICT(key) DO UPDATE SET renotify=excluded.renotify, until=excluded.until, label=excluded.label,
-					check_name=excluded.check_name, subject=excluded.subject, created=excluded.created`,
+					check_name=excluded.check_name, subject=excluded.subject, created=excluded.created`),
 				f.Name(), p[0], until, p[2], p[3], p[4], p[5]); err != nil {
 				return res, err
 			}
@@ -294,8 +350,11 @@ type Row struct {
 
 // Rows lists every stored key in inventory-independent order (label, check, subject, key).
 func (s *Store) Rows() ([]Row, error) {
-	rows, err := s.DB.Query(`SELECT key, COALESCE(label, ''), COALESCE(check_name, ''), COALESCE(subject, ''),
-		state, since, last_notify, last_seen FROM state ORDER BY label, check_name, subject, key`)
+	rows, err := s.DB.Query(s.q(`SELECT key, COALESCE(label, ''), COALESCE(check_name, ''), COALESCE(subject, ''),
+		state, since, last_notify, last_seen FROM state`))
+	if s.empty(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -308,6 +367,20 @@ func (s *Store) Rows() ([]Row, error) {
 		}
 		out = append(out, r)
 	}
+	// SQLite's order (NULL label first, byte order), the same on PostgreSQL
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Label != b.Label {
+			return a.Label < b.Label
+		}
+		if a.Check != b.Check {
+			return a.Check < b.Check
+		}
+		if a.Subject != b.Subject {
+			return a.Subject < b.Subject
+		}
+		return a.Key < b.Key
+	})
 	return out, rows.Err()
 }
 
@@ -329,15 +402,15 @@ func (s *Store) SetLastRun(lr LastRun) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(`INSERT INTO meta(k, v) VALUES('last_run', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, string(b))
+	_, err = s.DB.Exec(s.q(`INSERT INTO meta(k, v) VALUES('last_run', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`), string(b))
 	return err
 }
 
 // GetLastRun returns the last recorded run; ok is false before the first one (or before 2.1).
 func (s *Store) GetLastRun() (LastRun, bool, error) {
 	var v string
-	err := s.DB.QueryRow(`SELECT v FROM meta WHERE k='last_run'`).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.DB.QueryRow(s.q(`SELECT v FROM meta WHERE k='last_run'`)).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) || s.empty(err) {
 		return LastRun{}, false, nil
 	}
 	if err != nil {
@@ -353,9 +426,111 @@ func (s *Store) GetLastRun() (LastRun, bool, error) {
 // CurrentRun is the run counter without moving it (0 before the first run).
 func (s *Store) CurrentRun() (int64, error) {
 	var n int64
-	err := s.DB.QueryRow(`SELECT CAST(v AS INTEGER) FROM meta WHERE k='run'`).Scan(&n)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.DB.QueryRow(s.q(`SELECT CAST(v AS BIGINT) FROM meta WHERE k='run'`)).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) || s.empty(err) {
 		return 0, nil
 	}
 	return n, err
+}
+
+// ---------------------------------------------------------------- SQLite → PostgreSQL
+
+// Describe names a database without its credentials: postgres://host/name, or the file path.
+func Describe(target string) string {
+	if !IsDSN(target) {
+		return target
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		return "postgres://(unparsable DSN)"
+	}
+	return "postgres://" + u.Host + u.Path
+}
+
+// CopyResult counts what CopyFrom copied.
+type CopyResult struct{ States, Acks, Meta int }
+
+// CopyFrom copies every row of src (a SQLite store) into s, in one transaction. s must be
+// empty: an import never merges, so a second one cannot double or overwrite a live state.
+// The counts are checked against src before committing.
+func (s *Store) CopyFrom(src *Store) (CopyResult, error) {
+	var res CopyResult
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return res, err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	for _, t := range []string{"state", "acks", "meta"} {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM ` + t).Scan(&n); err != nil { // #nosec G202 -- t is one of three constant table names
+			return res, err
+		}
+		if n > 0 {
+			return res, fmt.Errorf("the target already has %d rows in %s: import only into an empty database", n, t)
+		}
+	}
+	rows, err := src.DB.Query(`SELECT key, label, check_name, subject, state, since, last_notify, last_seen FROM state`)
+	if err != nil {
+		return res, err
+	}
+	for rows.Next() {
+		var key, st string
+		var label, check, subject sql.NullString
+		var since, last, seen int64
+		if err := rows.Scan(&key, &label, &check, &subject, &st, &since, &last, &seen); err != nil {
+			rows.Close()
+			return res, err
+		}
+		if _, err := tx.Exec(s.q(`INSERT INTO state(key, label, check_name, subject, state, since, last_notify, last_seen) VALUES(?,?,?,?,?,?,?,?)`),
+			key, label, check, subject, st, since, last, seen); err != nil {
+			rows.Close()
+			return res, err
+		}
+		res.States++
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return res, err
+	}
+	acks, err := src.Acks()
+	if err != nil {
+		return res, err
+	}
+	for _, a := range acks {
+		if _, err := tx.Exec(s.q(`INSERT INTO acks(key, renotify, until, label, check_name, subject, created) VALUES(?,?,?,?,?,?,?)`),
+			a.Key, a.Renotify, a.Until, a.Label, a.Check, a.Subject, a.Created); err != nil {
+			return res, err
+		}
+		res.Acks++
+	}
+	mrows, err := src.DB.Query(`SELECT k, v FROM meta`)
+	if err != nil {
+		return res, err
+	}
+	for mrows.Next() {
+		var k, v string
+		if err := mrows.Scan(&k, &v); err != nil {
+			mrows.Close()
+			return res, err
+		}
+		if _, err := tx.Exec(s.q(`INSERT INTO meta(k, v) VALUES(?,?)`), k, v); err != nil {
+			mrows.Close()
+			return res, err
+		}
+		res.Meta++
+	}
+	mrows.Close()
+	if err := mrows.Err(); err != nil {
+		return res, err
+	}
+	for t, want := range map[string]int{"state": res.States, "acks": res.Acks, "meta": res.Meta} {
+		var n int
+		if err := src.DB.QueryRow(`SELECT COUNT(*) FROM ` + t).Scan(&n); err != nil { // #nosec G202 -- constant table names
+			return res, err
+		}
+		if n != want {
+			return res, fmt.Errorf("%s: copied %d of %d rows", t, want, n)
+		}
+	}
+	return res, tx.Commit()
 }

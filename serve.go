@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,6 +34,31 @@ type server struct {
 	app *app
 	tk  *auth.Tokens
 	now func() time.Time
+
+	mu sync.Mutex
+	pg *state.Store // PostgreSQL: one read-only pool for the process, opened on first use
+}
+
+// store opens the database read-only for one request. A SQLite file is opened per request
+// (a run never waits for the API); PostgreSQL shares one read-only pool, opened again after a
+// failure. release is called when the request is done with it.
+func (s *server) store() (st *state.Store, release func(), err error) {
+	if !state.IsDSN(s.app.cfg.DB) {
+		st, err = state.Open(s.app.cfg.DB, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		return st, func() { st.Close() }, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pg == nil {
+		if s.pg, err = state.Open(s.app.cfg.DB, true); err != nil {
+			s.pg = nil
+			return nil, nil, err
+		}
+	}
+	return s.pg, func() {}, nil
 }
 
 func (a *app) tokens() *auth.Tokens {
@@ -123,11 +149,11 @@ type snapshot struct {
 }
 
 func (s *server) read() (snapshot, error) {
-	st, err := state.Open(s.app.cfg.DB, true)
+	st, release, err := s.store()
 	if err != nil {
 		return snapshot{}, err
 	}
-	defer st.Close()
+	defer release()
 	rows, err := st.Rows()
 	if err != nil {
 		return snapshot{}, err
@@ -385,14 +411,14 @@ func (s *server) apiAcks(w http.ResponseWriter, _ *http.Request) {
 // quiet window counts as a run (it measured nothing on purpose).
 func (s *server) apiHealth(w http.ResponseWriter, _ *http.Request) {
 	h := api.Health{App: "vigia", Version: version, Checks: map[string]api.Check{}}
-	st, err := state.Open(s.app.cfg.DB, true)
+	st, release, err := s.store()
 	if err != nil {
 		s.app.log("api health: %v", err)
 		h.Checks["database"] = api.Check{Status: api.StatusDown, Detail: "the database does not open"}
 		api.WriteHealth(w, h)
 		return
 	}
-	defer st.Close()
+	defer release()
 	lr, ok, err := st.GetLastRun()
 	switch {
 	case err != nil:

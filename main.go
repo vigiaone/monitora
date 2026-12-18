@@ -38,6 +38,8 @@ const usage = `usage: vigia <command> [--dir DIR] [options]
   unack <label> <check> <subject>
   acks                             list the acks
   import [--state DIR] [--acks DIR]  import the bash version's state/ and acks/ (default: DIR/state, DIR/acks)
+  import-sqlite <file>             copy a SQLite state.db into the empty PostgreSQL database of $VIGIA_DB
+                                   (takes the run lock: no run starts while it copies)
   config                           validate watch.env, profiles, checks.toml, hosts.list and the ssh config
   serve [--healthcheck]            the read-only API on $VIGIA_LISTEN (default :8080), tokens only
   token add <name> [--days N] | list | revoke <id>   the API's tokens ($VIGIA_TOKENS, default DIR/tokens.json)
@@ -106,6 +108,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return app.acks()
 	case "import":
 		return app.importBash(*stateDir, *ackDir)
+	case "import-sqlite":
+		return app.importSQLite(fs.Args())
 	case "config":
 		return app.checkConfig()
 	case "serve":
@@ -243,15 +247,14 @@ func (a *app) sweep(report, dry, claude bool) int {
 
 	st, err := state.Open(a.cfg.DB, false)
 	if err != nil {
-		a.log("%v", err)
-		return 1
+		return a.storeDown(ctx, measured, err, dry, start)
 	}
 	defer st.Close()
 	res, err := sweep.Apply(st, measured, func() int64 { return time.Now().Unix() }, a.cfg.GCRuns)
 	if err != nil {
-		a.log("state: %v", err)
-		return 1
+		return a.storeDown(ctx, measured, err, dry, start)
 	}
+	a.storeBack(ctx, dry)
 	if claude {
 		for _, l := range res.State {
 			fmt.Fprintln(a.stdout, l)
@@ -482,7 +485,53 @@ func (a *app) importBash(stateDir, ackDir string) int {
 		fmt.Fprintln(a.stderr, err)
 		return 1
 	}
-	fmt.Fprintf(a.stdout, "imported %d states and %d acks (%d unreadable files skipped) into %s\n", res.States, res.Acks, res.Skipped, a.cfg.DB)
+	fmt.Fprintf(a.stdout, "imported %d states and %d acks (%d unreadable files skipped) into %s\n", res.States, res.Acks, res.Skipped, state.Describe(a.cfg.DB))
+	return 0
+}
+
+// importSQLite copies a SQLite state.db into the PostgreSQL database of VIGIA_DB (decision
+// 0004), under the run lock, so a timer run cannot write to either side meanwhile.
+func (a *app) importSQLite(args []string) int {
+	if len(args) != 1 {
+		fmt.Fprintln(a.stderr, "usage: vigia import-sqlite <state.db>")
+		return 2
+	}
+	if !state.IsDSN(a.cfg.DB) {
+		fmt.Fprintln(a.stderr, "VIGIA_DB must be a postgres:// DSN: the target of the import")
+		return 2
+	}
+	if _, err := os.Stat(args[0]); err != nil { // #nosec G703 -- the operator's own file
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	release, ok, err := lock(filepath.Join(a.cfg.Dir, ".lock"))
+	if err != nil {
+		fmt.Fprintln(a.stderr, "lock:", err)
+		return 1
+	}
+	if !ok {
+		fmt.Fprintln(a.stderr, "a run is in progress: try again when it ends")
+		return 1
+	}
+	defer release()
+	src, err := state.Open(args[0], true)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	defer src.Close()
+	dst, err := state.Open(a.cfg.DB, false)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	defer dst.Close()
+	res, err := dst.CopyFrom(src)
+	if err != nil {
+		fmt.Fprintln(a.stderr, err)
+		return 1
+	}
+	fmt.Fprintf(a.stdout, "copied %d states, %d acks and %d meta rows from %s into %s\n", res.States, res.Acks, res.Meta, args[0], state.Describe(a.cfg.DB))
 	return 0
 }
 

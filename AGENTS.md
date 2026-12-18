@@ -8,7 +8,7 @@ and how to deploy it; this file says how to change it without making it noisy or
 A Go fleet watcher run from a timer (every ~20 min) on a runner host. It reads an inventory
 (`hosts.list`), runs the built-in checks and the ones declared in `checks.toml` against each host
 (`local`, ssh, `lxc:<node>:<vmid>` through `pct exec`, `vm:<node>:<vmid>` through
-`qm guest exec`), keeps a state per host+check+subject in SQLite, and notifies (Mastodon DM,
+`qm guest exec`), keeps a state per host+check+subject in PostgreSQL or SQLite, and notifies (Mastodon DM,
 Mattermost, ntfy) only when a state changes, plus periodic reminders.
 
 `vigia serve` (2.1) is the read-only API under `/api/v1` (goweb's API standard): it reads the
@@ -43,7 +43,9 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
 | `internal/inventory` | `hosts.list` |
 | `internal/remote` | ssh_config subset, the SSH pool (one connection per alias, known_hosts enforced), targets, the PVE guard |
 | `internal/checks` | the `Check` interface, built-ins (reach, disk+inode, mem, load), declared checks from `checks.toml` |
-| `internal/state` | the state machine (`Step`), the bash-compatible `Key`, SQLite store, acks, import, GC |
+| `internal/state` | the state machine (`Step`), the bash-compatible `Key`, the store (PostgreSQL or SQLite, decision 0004), acks, imports, GC |
+| `storedown.go` | the alert when the state database does not answer, deduplicated by `DIR/.store-down` |
+| `internal/testdb` | each test's database: SQLite, or PostgreSQL with `GOWEB_TEST_BACKEND=postgres` |
 | `internal/sweep` | parallel collection in inventory order, `Apply` (state machine over observations), the report table |
 | `internal/alert` | digest, Mastodon thread split, ntfy mapping, Kuma push, the `Sender` (channels are goweb `notify`) |
 | `internal/i18n` | every text in en and pt (pt = bolha-watch's texts byte for byte) |
@@ -78,10 +80,17 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
     defangs "@" and escapes Mattermost markup; URLs shown in messages go through `RedactURL`.
     Keep those three where they are (`TestNoMentionInjection`, `TestControlCharsStripped`,
     `TestHTTPSecretsStayOut`).
-11. **The API only reads.** `serve` opens the store read-only per request, never takes the lock,
+11. **The API only reads.** `serve` opens the store read-only (per request on SQLite, one
+    read-only pool on PostgreSQL), never takes the lock,
     never deletes an expired ack (`Active`, never `ActiveAck`), holds no secret and needs no
     `watch.env`. Every route needs a token (`TestAPIContract`); URLs go through `RedactURL`.
-12. Code, comments, commits and the README in English.
+12. **SQL is written once for both databases** (decision 0004): `?` placeholders through
+    `s.q`, nothing SQLite-only, lists sorted in Go (the two collate differently), a new
+    PostgreSQL table or column is a new migration in `pgMigrations`. Run the tests on both:
+    `GOWEB_TEST_BACKEND=postgres GOWEB_TEST_POSTGRES=postgres://... go test -p 1 ./...`.
+13. **A broken state database still alerts** (`TestStoreDownStillAlerts`): never let a
+    database error end a run silently.
+14. Code, comments, commits and the README in English.
 
 ## Releasing
 

@@ -1,6 +1,6 @@
 # 0002. Go, SQLite state and native SSH
 
-- Status: Accepted
+- Status: Accepted (state may also be PostgreSQL: 0004)
 - Date: 2026-12-15
 
 ## Context

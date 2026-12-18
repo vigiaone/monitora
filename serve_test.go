@@ -16,6 +16,7 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/testdb"
 )
 
 // apiWorld: a vigia directory with an inventory, a declared check carrying a secret in its
@@ -36,7 +37,7 @@ type = "http"
 hosts = ["local"]
 url = "https://user:pass@site.example/health?token=SECRET"
 `)
-	cfg, err := config.Load(dir, []string{"VIGIA_LANG=en"})
+	cfg, err := config.Load(dir, []string{"VIGIA_LANG=en", "VIGIA_DB=" + testdb.Target(t, dir)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +200,7 @@ func TestAPIBeforeFirstRun(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("web-1\n"), 0o600)
-	cfg, err := config.Load(dir, nil)
+	cfg, err := config.Load(dir, []string{"VIGIA_DB=" + testdb.Target(t, dir)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +215,7 @@ func TestAPIBeforeFirstRun(t *testing.T) {
 	if code, v := apiGet(t, ts.URL+"/api/v1/health", tok); code != 200 || v["status"] != "degraded" {
 		t.Fatalf("health: %d %v", code, v)
 	}
-	if _, err := os.Stat(cfg.DB); err == nil {
+	if _, err := os.Stat(cfg.DB); err == nil && !testdb.Postgres() {
 		t.Fatal("serve created the database")
 	}
 }

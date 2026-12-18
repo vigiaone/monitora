@@ -3,6 +3,20 @@
 All notable changes to vigia (the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.2.0 — 2026-12-18
+
+### Added
+- **PostgreSQL**: `VIGIA_DB` takes a `postgres://` DSN (SQLite files still work). `vigia
+  import-sqlite <state.db>` copies an existing state into an empty PostgreSQL database, under
+  the run lock, and checks the counts.
+- **When the state database does not answer, vigia still alerts**: "state database
+  unreachable", with how many problems it measured but could not judge, every 6 hours while it
+  lasts, then a recovery; the heartbeat goes down.
+
+### Changed
+- open/gcn/goweb 0.10.0 → 0.11.0. `serve` shares one read-only pool on PostgreSQL.
+- `vigia import` no longer prints the database's credentials (it names `postgres://host/db`).
+
 ## 2.1.0 — 2026-12-16
 
 ### Added

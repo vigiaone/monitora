@@ -6,14 +6,17 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/testdb"
 )
 
 // TestChangelogHasVersion: every VERSION needs its "## X.Y.Z" entry in CHANGELOG.md.
@@ -32,6 +35,9 @@ func cli(t *testing.T, dir string, args ...string) (string, int) {
 	t.Helper()
 	var out, errb bytes.Buffer
 	t.Setenv("VIGIA_LANG", "pt")
+	if testdb.Postgres() && os.Getenv("VIGIA_DB") == "" {
+		testdb.Use(t, dir) // one database per test, kept across its commands
+	}
 	code := run(append(args[:1:1], append([]string{"--dir", dir}, args[1:]...)...), &out, &errb)
 	return out.String() + errb.String(), code
 }
@@ -69,7 +75,7 @@ func TestAckCommands(t *testing.T) {
 	if out, _ := cli(t, dir, "unack", "web-1", "disk", "/opt"); out != "sem ack pra: web-1 disk /opt\n" {
 		t.Errorf("unack again: %q", out)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "state.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "state.db")); err != nil && !testdb.Postgres() {
 		t.Error("state.db not created")
 	}
 }
@@ -153,12 +159,172 @@ LOAD_FACTOR=10000
 		t.Errorf("kuma pushes: %v", kuma)
 	}
 	// each run leaves what it did for the API's health
-	st, err := state.Open(filepath.Join(dir, "state.db"), true)
+	target := os.Getenv("VIGIA_DB")
+	if target == "" {
+		target = filepath.Join(dir, "state.db")
+	}
+	st, err := state.Open(target, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
 	if lr, ok, err := st.GetLastRun(); err != nil || !ok || lr.Status != "ok" || lr.Run != 3 || lr.Hosts != 1 || lr.Checks != 5 || lr.Events != 1 || lr.At == 0 {
 		t.Errorf("last run: %+v %v %v", lr, ok, err)
+	}
+}
+
+// TestStoreDownStillAlerts: with the state database unreachable a run still alerts (once,
+// then every storeRenotify), the heartbeat goes down, and the first run that reaches the
+// database again sends the recovery (decision 0004).
+func TestStoreDownStillAlerts(t *testing.T) {
+	var mu sync.Mutex
+	var masto, kuma []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		b, _ := io.ReadAll(r.Body)
+		switch {
+		case r.URL.Path == "/api/v1/statuses":
+			masto = append(masto, string(b))
+			fmt.Fprint(w, `{"id":"1"}`)
+		case r.URL.Path == "/push":
+			kuma = append(kuma, r.URL.Query().Get("status"))
+		default:
+			w.WriteHeader(503) // the declared check fails: one problem measured
+		}
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("local runner\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "checks.toml"), []byte(`[[check]]
+name = "web"
+type = "http"
+hosts = ["local"]
+url = "`+srv.URL+`/health"
+status = 200
+`), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "watch.env"), []byte(`VIGIA_LOG=-
+WATCH_LABEL=test-watch
+MASTODON_URL=`+srv.URL+`
+MASTODON_TOKEN=tok
+MASTODON_TARGET=someone
+VIGIA_KUMA_PUSH_URL=`+srv.URL+`/push
+DISK_PCT=100
+DISK_INODE_PCT=100
+MEM_PCT=100
+LOAD_FACTOR=10000
+`), 0o600)
+	good := testdb.Target(t, dir)
+	t.Setenv("VIGIA_DB", "postgres://nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=2")
+	marker := filepath.Join(dir, storeMarker)
+
+	if out, code := cli(t, dir, "run"); code != 1 {
+		t.Fatalf("run with the database down: %d\n%s", code, out)
+	}
+	if len(masto) != 1 || !strings.Contains(masto[0], "🔴 test-watch [vigia/state] banco de estado inacessível — 1 problemas") {
+		t.Fatalf("store down alert: %q", masto)
+	}
+	if strings.Contains(masto[0], "nobody") || strings.Contains(masto[0], "127.0.0.1") {
+		t.Errorf("the alert shows the DSN: %q", masto[0])
+	}
+	cli(t, dir, "run") // announced less than storeRenotify ago: quiet
+	if len(masto) != 1 {
+		t.Fatalf("second run repeated the alert: %q", masto)
+	}
+	// six hours later: a reminder
+	first, _ := os.ReadFile(marker)
+	f, _, _ := strings.Cut(strings.TrimSpace(string(first)), "|")
+	_ = os.WriteFile(marker, []byte(fmt.Sprintf("%s|%d\n", f, time.Now().Add(-storeRenotify-time.Minute).Unix())), 0o600)
+	cli(t, dir, "run")
+	if len(masto) != 2 || !strings.Contains(masto[1], "🔁 (ainda) test-watch [vigia/state]") {
+		t.Fatalf("reminder: %q", masto)
+	}
+	if strings.Join(kuma, ",") != "down,down,down" {
+		t.Errorf("kuma pushes: %v", kuma)
+	}
+	// the database is back: recovery, marker gone, the run judges the problem again
+	t.Setenv("VIGIA_DB", good)
+	if out, code := cli(t, dir, "run"); code != 0 {
+		t.Fatalf("run with the database back: %d\n%s", code, out)
+	}
+	all := strings.Join(masto[2:], "\n")
+	if !strings.Contains(all, "✅ (ok) test-watch [vigia/state] banco de estado de volta depois de") || !strings.Contains(all, "🔴 runner [web/http]") {
+		t.Errorf("after recovery: %q", masto[2:])
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("marker left behind")
+	}
+}
+
+// TestImportSQLite copies a SQLite state.db into PostgreSQL: every key, ack and counter the
+// same (a different key would re-alert the whole fleet), a second import refused, and the
+// DSN's password never printed.
+func TestImportSQLite(t *testing.T) {
+	if !testdb.Postgres() {
+		t.Skip("PostgreSQL only (GOWEB_TEST_BACKEND=postgres)")
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("web-1 web\n"), 0o600)
+	file := filepath.Join(dir, "old.db")
+	src, err := state.Open(file, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := src.NextRun(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = src.Put(state.Key("web", "disk", "/"), "web", "disk", "/", state.Entry{State: state.Alerting, Since: 100, LastNotify: 200}, 5)
+	_ = src.Put(state.Key("web", "mem", "ram"), "web", "mem", "ram", state.Entry{State: state.Pending, Since: 300}, 4)
+	_ = os.MkdirAll(filepath.Join(dir, "bash", "state"), 0o700)
+	_ = os.WriteFile(filepath.Join(dir, "bash", "state", "old-host___reach___ssh_"), []byte("OK|0|0\n"), 0o600)
+	if _, err := src.Import(filepath.Join(dir, "bash", "state"), "", 5); err != nil { // a row with no label yet
+		t.Fatal(err)
+	}
+	_ = src.PutAck(state.Ack{Key: state.Key("web", "disk", "/"), Renotify: "mute", Label: "web", Check: "disk", Subject: "/", Created: "2026-12-16 01:00"})
+	_ = src.SetLastRun(state.LastRun{At: 1700000000, Status: "ok", Hosts: 1, Run: 5})
+	wantRows, _ := src.Rows()
+	wantAcks, _ := src.Acks()
+	src.Close()
+
+	dsn := testdb.Use(t, dir)
+	u, _ := url.Parse(dsn)
+	u.User = url.UserPassword(u.User.Username(), "s3cret-pass")
+	t.Setenv("VIGIA_DB", u.String()) // pgtest trusts any password: this one only checks the output
+	out, code := cli(t, dir, "import-sqlite", file)
+	if code != 0 || !strings.Contains(out, "copied 3 states, 1 acks and 2 meta rows") {
+		t.Fatalf("import: %d %s", code, out)
+	}
+	if strings.Contains(out, "s3cret-pass") {
+		t.Errorf("the password was printed: %s", out)
+	}
+	if out, code := cli(t, dir, "import-sqlite", file); code != 1 || !strings.Contains(out, "import only into an empty database") {
+		t.Errorf("second import: %d %s", code, out)
+	}
+	dst, err := state.Open(dsn, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	rows, _ := dst.Rows()
+	acks, _ := dst.Acks()
+	run, _ := dst.CurrentRun()
+	lr, ok, _ := dst.GetLastRun()
+	if fmt.Sprint(rows) != fmt.Sprint(wantRows) || fmt.Sprint(acks) != fmt.Sprint(wantAcks) || run != 5 || !ok || lr.At != 1700000000 {
+		t.Errorf("copy differs:\nrows %v\nwant %v\nacks %v\nwant %v\nrun %d last %+v", rows, wantRows, acks, wantAcks, run, lr)
+	}
+	// and a run on the copy goes on counting from there
+	if n, err := func() (int64, error) {
+		w, err := state.Open(dsn, false)
+		if err != nil {
+			return 0, err
+		}
+		defer w.Close()
+		return w.NextRun()
+	}(); err != nil || n != 6 {
+		t.Errorf("next run after the import: %d %v", n, err)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/testdb"
 )
 
 func TestKeyMatchesBashFileNames(t *testing.T) {
@@ -44,7 +46,7 @@ func TestStepBasics(t *testing.T) {
 
 func openTemp(t *testing.T, ro bool) (*Store, string) {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "state.db")
+	p := testdb.Target(t, t.TempDir())
 	s, err := Open(p, false)
 	if err != nil {
 		t.Fatal(err)
@@ -89,14 +91,35 @@ func TestAckExpiry(t *testing.T) {
 	}
 }
 
+// A read-only store before any run: a missing SQLite file, or a PostgreSQL database without
+// the tables yet. Both read as empty and nothing is created.
 func TestReadOnlyMissingFile(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "none.db"), true)
+	target := filepath.Join(t.TempDir(), "none.db")
+	if testdb.Postgres() {
+		target = testdb.Target(t, "")
+	}
+	s, err := Open(target, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	if l, err := s.Acks(); err != nil || len(l) != 0 {
 		t.Errorf("acks = %v %v", l, err)
+	}
+	if r, err := s.Rows(); err != nil || len(r) != 0 {
+		t.Errorf("rows = %v %v", r, err)
+	}
+	if e, err := s.Get("k"); err != nil || e.State != "" {
+		t.Errorf("get = %v %v", e, err)
+	}
+	if a, err := s.Ack("k"); err != nil || a != nil {
+		t.Errorf("ack = %v %v", a, err)
+	}
+	if _, ok, err := s.GetLastRun(); err != nil || ok {
+		t.Errorf("last run = %v %v", ok, err)
+	}
+	if n, err := s.CurrentRun(); err != nil || n != 0 {
+		t.Errorf("current run = %v %v", n, err)
 	}
 }
 

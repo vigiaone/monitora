@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,11 +17,12 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/inventory"
 	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/testdb"
 )
 
 func memStore(t *testing.T) *state.Store {
 	t.Helper()
-	st, err := state.Open(filepath.Join(t.TempDir(), "s.db"), false)
+	st, err := state.Open(testdb.Target(t, t.TempDir()), false)
 	if err != nil {
 		t.Fatal(err)
 	}

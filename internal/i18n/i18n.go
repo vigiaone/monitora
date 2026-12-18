@@ -53,6 +53,8 @@ var texts = map[string][2]string{ // key: {en, pt}
 	"digest.ok":     {"✅ (ok) %s", "✅ (ok) %s"},
 	"ntfy.still":    {"(still) ", "(ainda) "},
 	"log.noevents":  {"no events.", "sem eventos."},
+	"store.down":    {"state database unreachable — %d problems measured now could not be judged", "banco de estado inacessível — %d problemas medidos agora não puderam ser avaliados"},
+	"store.up":      {"state database back after %s", "banco de estado de volta depois de %s"},
 	"log.dry":       {"DRY-RUN, not sending. Digest:", "DRY-RUN, não enviando. Digest:"},
 	"log.sent":      {"sent: %d new, %d reminders, %d recoveries.", "enviado: %d novos, %d re-lembretes, %d recuperações."},
 	"log.locked":    {"another run in progress, leaving.", "outro run em andamento, saindo."},
