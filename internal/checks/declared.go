@@ -63,7 +63,8 @@ type file struct {
 }
 
 var (
-	safeWord = regexp.MustCompile(`^[A-Za-z0-9@._:+-]+$`)
+	// never a leading - or + (it would read as an option), never a ".." in a path
+	safeWord = regexp.MustCompile(`^[A-Za-z0-9@._:][A-Za-z0-9@._:+-]*$`)
 	safePath = regexp.MustCompile(`^/[A-Za-z0-9/._+-]+$`)
 )
 
@@ -178,7 +179,7 @@ func (s *Spec) validate() error {
 		if (s.File == "") == (s.Connect == "") {
 			return errors.New("cert needs exactly one of file or connect")
 		}
-		if s.File != "" && !safePath.MatchString(s.File) {
+		if s.File != "" && (!safePath.MatchString(s.File) || strings.Contains(s.File, "..")) {
 			return fmt.Errorf("bad file path %q", s.File)
 		}
 		if s.Connect != "" {

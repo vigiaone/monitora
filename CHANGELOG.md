@@ -14,6 +14,8 @@ All notable changes to vigia (the `watch` fleet watcher). Versions follow
 - A run request is refused (429 `too_soon`) for 5 minutes after a requested run finished; the
   timer's runs do not count.
 - The panel's return address after a POST refuses every control character, not only CR and LF.
+- Declared checks refuse a value that starts with `-` or `+` (it would read as an option to
+  `systemctl` or `dig`) and a `..` in a certificate path.
 
 ### Changed
 - The panel's header is the family's: release notes, the account, accounts (admins) and

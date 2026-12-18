@@ -294,6 +294,16 @@ file = "/etc/x pem"`,
 name = "x"
 type = "unit"
 hosts = ["a"]
+units = ["--now"]`, // a leading - would read as an option
+		`[[check]]
+name = "x"
+type = "cert"
+hosts = ["a"]
+file = "/etc/../root/key.pem"`,
+		`[[check]]
+name = "x"
+type = "unit"
+hosts = ["a"]
 units = ["a"]
 typo = 1`,
 	} {
