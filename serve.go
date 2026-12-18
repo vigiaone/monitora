@@ -502,6 +502,20 @@ type apiAckItem struct {
 	ReadOnly bool `json:"read_only"`
 }
 
+// channels reads where runs notify from the last run (run has the settings; serve does not).
+func (s *server) channels() ([]state.Channel, string) {
+	st, release, err := s.store()
+	if err != nil {
+		return nil, ""
+	}
+	defer release()
+	lr, ok, err := st.GetLastRun()
+	if err != nil || !ok {
+		return nil, ""
+	}
+	return lr.Channels, lr.Quiet
+}
+
 // GET /api/v1/config: where the configuration comes from (no value, no secret).
 func (s *server) apiConfig(w http.ResponseWriter, _ *http.Request) {
 	type out struct {
@@ -512,8 +526,15 @@ func (s *server) apiConfig(w http.ResponseWriter, _ *http.Request) {
 		Sets         []string `json:"sets"`
 		Language     string   `json:"language"`
 		Label        string   `json:"label"`
+		// where runs notify, as the last run saw its settings (empty before the first one)
+		Channels []state.Channel `json:"channels"`
+		Quiet    string          `json:"quiet,omitempty"`
 	}
 	v := out{Version: version, Source: "legacy", Sets: []string{}, Language: s.app.cfg.Lang, Label: s.app.cfg.Label}
+	v.Channels, v.Quiet = s.channels()
+	if v.Channels == nil {
+		v.Channels = []state.Channel{}
+	}
 	if f := s.app.file.Load(); f != nil {
 		v.Source, v.Digest, v.FromLastGood = "file", f.Digest, f.FromLastGood
 		if f.Sets != nil {

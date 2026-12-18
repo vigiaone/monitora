@@ -276,7 +276,9 @@ hosts goes through your edge with TLS.
 
 With `VIGIA_BASE_URL` set, `serve` also has a panel ([decision 0006](docs/decisions/0006-panel-and-writes.md)),
 in pt and en, in the look of the family (open/gcn/ui): the overview (tiles, the last run, the
-problems), hosts, states with filters, acks, checks and where the configuration comes from.
+problems), hosts, states with filters, acks, checks, where the configuration comes from and,
+read only, where runs notify (each `run` records its channels on or off and their server, never a
+token, a webhook path or a topic: `serve` has no `watch.env` to read them from).
 Sign-in is goweb's, with the family's variables (`VIGIA_AUTH=local`, `VIGIA_SECRET`,
 `VIGIA_AUTH_KEY`, 32+ characters each; `VIGIA_AUTH=oidc` or `mastodon` work too):
 
@@ -291,7 +293,7 @@ Editors ack a problem (mode and how long), remove a database ack and press **Run
 |---|---|---|
 | `POST /api/v1/acks` `{"key","mode","for"}` | `acks:write` | ack a stored key (404 unknown, 409 in vigia.yaml) |
 | `DELETE /api/v1/acks/{key}` | `acks:write` | remove a database ack |
-| `POST /api/v1/runs` | `runs:write` | ask for a run now (one waits at most) |
+| `POST /api/v1/runs` | `runs:write` | ask for a run now (one waits at most; 429 within 5 minutes of a requested run) |
 
 ```sh
 vigia token add claude --scope acks:write --scope runs:write --dir DIR

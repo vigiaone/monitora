@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -421,6 +422,34 @@ func (a *app) sweep(report, dry, claude bool) int {
 
 // recordRun writes what this run did for the API's health (`vigia serve`). A failure is only
 // logged: it must never fail the run.
+// channels says where a run notifies, for the panel: on or off and the server only.
+func (a *app) channels() []state.Channel {
+	c := a.cfg
+	masto := state.Channel{Name: "mastodon", On: c.MastodonToken != ""}
+	if masto.On {
+		masto.Where = serverOf(c.MastodonURL) + " @" + strings.TrimPrefix(c.MastodonTarget, "@")
+	}
+	ch := []state.Channel{masto,
+		{Name: "mattermost", On: c.MattermostHook != ""},
+		{Name: "ntfy", On: c.NtfyURL != "" && c.NtfyTopic != ""},
+		{Name: "kuma", On: c.KumaPushURL != ""}}
+	for i, u := range []string{"", c.MattermostHook, c.NtfyURL, c.KumaPushURL} {
+		if i > 0 && ch[i].On {
+			ch[i].Where = serverOf(u)
+		}
+	}
+	return ch
+}
+
+// serverOf keeps scheme://host of a URL: the path of a webhook or a push URL is its secret.
+func serverOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Hostname()
+}
+
 // runRequested says whether a run was asked for (decision 0006). Any error means no: the
 // frequent timer never logs, alerts or sends a heartbeat (the regular run does).
 func (a *app) runRequested() bool {
@@ -455,6 +484,10 @@ func (a *app) recordRun(lr state.LastRun, start time.Time) {
 	defer st.Close()
 	lr.At, lr.DurationMS = start.Unix(), time.Since(start).Milliseconds()
 	lr.RequestedBy = a.requestedBy
+	lr.Channels = a.channels()
+	if a.cfg.QuietFrom != "" && a.cfg.QuietTo != "" {
+		lr.Quiet = a.cfg.QuietFrom + "-" + a.cfg.QuietTo
+	}
 	if lr.Run, err = st.CurrentRun(); err == nil {
 		err = st.SetLastRun(lr)
 	}

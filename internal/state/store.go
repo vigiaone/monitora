@@ -416,6 +416,18 @@ type LastRun struct {
 	Run        int64  `json:"run"`
 	// RequestedBy: the run was asked for from the panel or the API (who), not the timer
 	RequestedBy string `json:"requested_by,omitempty"`
+	// Channels: where this run notifies, as run saw its settings (serve has no watch.env)
+	Channels []Channel `json:"channels,omitempty"`
+	// Quiet: the quiet window "HH:MM-HH:MM" ("" = none)
+	Quiet string `json:"quiet,omitempty"`
+}
+
+// Channel is one notification channel as the panel shows it: never a token, a webhook path
+// or a topic, only the server (scheme://host) and, for Mastodon, who gets the DM.
+type Channel struct {
+	Name  string `json:"name"` // mastodon, mattermost, ntfy, kuma
+	On    bool   `json:"on"`
+	Where string `json:"where,omitempty"`
 }
 
 // RunRequest is a person's or a token's request for a run now (decision 0006). There is at

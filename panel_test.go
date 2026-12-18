@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -437,6 +438,70 @@ func TestPanelTextsInBothLanguages(t *testing.T) {
 		for _, m := range ref.FindAllStringSubmatch(string(b), -1) {
 			if panelT["pt"][m[1]] == "" {
 				t.Errorf("%s uses T.%s, which has no text", e.Name(), m[1])
+			}
+		}
+	}
+}
+
+// TestChannelsShownWithoutSecrets: run records where it notifies; the panel and the API show
+// the channel, on or off and the server, never a token, a webhook path or a topic.
+func TestChannelsShownWithoutSecrets(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.Load(dir, []string{"VIGIA_LANG=en", "VIGIA_DB=" + filepath.Join(dir, "x.db"),
+		"MASTODON_URL=https://social.example/api?k=SECRET1", "MASTODON_TARGET=@ops", "MASTODON_TOKEN=SECRET2",
+		"MATTERMOST_WEBHOOK=https://chat.example/hooks/SECRET3", "NTFY_URL=https://push.example", "NTFY_TOPIC=SECRET4",
+		"QUIET_START=23:00", "QUIET_END=07:00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := (&app{cfg: cfg}).channels()
+	got := map[string]state.Channel{}
+	for _, c := range ch {
+		got[c.Name] = c
+	}
+	if got["mastodon"].Where != "https://social.example @ops" || got["mattermost"].Where != "https://chat.example" ||
+		got["ntfy"].Where != "https://push.example" || got["kuma"].On || got["kuma"].Where != "" {
+		t.Errorf("channels: %+v", ch)
+	}
+
+	w := newPanelWorld(t, "viewer")
+	st, err := state.Open(w.dbPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	_, body := w.get(t, w.user, "/config?lang=en")
+	if !strings.Contains(body, "No run has recorded the channels yet") {
+		t.Error("before a run: no channels message")
+	}
+	if err := st.SetLastRun(state.LastRun{At: time.Now().Unix(), Status: "ok", Channels: ch, Quiet: "23:00-07:00"}); err != nil {
+		t.Fatal(err)
+	}
+	_, body = w.get(t, w.user, "/config?lang=en")
+	for _, want := range []string{"Mastodon (DM)", "https://chat.example", "23:00-07:00", "Uptime Kuma (heartbeat)"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("config page lacks %q", want)
+		}
+	}
+	req, _ := http.NewRequest("GET", w.ts.URL+"/api/v1/config", nil)
+	req.Header.Set("Authorization", "Bearer "+w.readToken)
+	res, err := w.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	var cfgOut struct {
+		Channels []state.Channel `json:"channels"`
+		Quiet    string          `json:"quiet"`
+	}
+	if err := json.Unmarshal(b, &cfgOut); err != nil || len(cfgOut.Channels) != 4 || !cfgOut.Channels[1].On || cfgOut.Quiet != "23:00-07:00" {
+		t.Errorf("API config: %s", b)
+	}
+	for _, out := range []string{body, string(b)} {
+		for _, secret := range []string{"SECRET1", "SECRET2", "SECRET3", "SECRET4", "/hooks/"} {
+			if strings.Contains(out, secret) {
+				t.Errorf("%s shown", secret)
 			}
 		}
 	}

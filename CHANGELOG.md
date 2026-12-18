@@ -3,6 +3,14 @@
 All notable changes to vigia (the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.5.0 — 2026-12-18
+
+### Added
+- The panel's configuration page and `GET /api/v1/config` show, read only, where runs notify:
+  Mastodon (DM), Mattermost, ntfy and the Kuma heartbeat, on or off, with the server only, plus
+  the quiet window. Each `run` records them with its last run; tokens, webhook paths and topics
+  are never stored or shown.
+
 ## 2.4.1 — 2026-12-18
 
 ### Security

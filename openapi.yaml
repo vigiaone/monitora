@@ -264,6 +264,17 @@ paths:
                   sets: {type: array, items: {type: string, enum: [settings, thresholds, profiles, hosts, checks, acks]}}
                   language: {type: string, enum: [en, pt]}
                   label: {type: string}
+                  channels:
+                    type: array
+                    description: "Where runs notify, as the last run saw its settings (empty before the first run). Never a token, a webhook path or a topic."
+                    items:
+                      type: object
+                      required: [name, on]
+                      properties:
+                        name: {type: string, enum: [mastodon, mattermost, ntfy, kuma]}
+                        on: {type: boolean}
+                        where: {type: string, description: "The server (scheme://host); for Mastodon also who gets the DM."}
+                  quiet: {type: string, description: "The quiet window, HH:MM-HH:MM."}
         "401": {$ref: "#/components/responses/Unauthorized"}
   /api/v1/health:
     get:
