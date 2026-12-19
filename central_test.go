@@ -1,0 +1,187 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/testdb"
+)
+
+func TestCentralStatus(t *testing.T) {
+	now := time.Now().Unix()
+	rows := []state.Row{
+		{Key: state.Key("status", "reach", "ssh"), Label: "status", Check: "reach", Subject: "ssh", State: state.OK},
+		{Key: state.Key("web", "mem", "ram"), Label: "web", Check: "mem", Subject: "ram", State: state.Pending, Since: now - 60},
+		{Key: state.Key("web", "disk", "/"), Label: "web", Check: "disk", Subject: "/", State: state.Alerting, Since: now - 3600},
+		{Key: state.Key("db", "load", "load15"), Label: "db", Check: "load", Subject: "load15", State: state.Alerting, Since: now - 7200},
+		{Key: state.Key("db", "disk", "/srv"), Label: "db", Check: "disk", Subject: "/srv", State: state.Alerting, Since: now - 9000},
+	}
+	acks := map[string]state.Ack{
+		state.Key("db", "load", "load15"): {Renotify: state.Mute},
+		state.Key("web", "mem", "ram"):    {Renotify: "3600", Until: now + 60},
+		state.Key("db", "disk", "/srv"):   {Renotify: state.Mute, Until: now - 1}, // expired
+	}
+	web := &checks.Host{Host: inventory.Host{Alias: "web-1", Label: "web"}}
+	web.Report(checks.Obs{Check: "disk", Subject: "/", Bad: true, Msg: "91% used\x1b[31m", Detail: "SECRET command output"})
+	s := centralStatus(time.Unix(now, 0), 3, 5, rows, acks, []*checks.Host{web}, now)
+	if s.Hosts != 3 || s.Checks != 5 || s.Keys != 5 || s.Alerting != 3 || s.Pending != 1 || s.Acked != 2 {
+		t.Fatalf("counts: %+v", s)
+	}
+	order := []string{}
+	for _, p := range s.Problems {
+		order = append(order, p.Host+" "+p.Check+" "+p.Subject+" "+p.Ack)
+	}
+	if got := strings.Join(order, ","); got != "db disk /srv ,db load load15 mute,web disk / ,web mem ram renotify" {
+		t.Errorf("order and acks: %s", got)
+	}
+	if s.Problems[2].Info != "91% used[31m" {
+		t.Errorf("info: %q", s.Problems[2].Info)
+	}
+	b, _ := json.Marshal(s)
+	if strings.Contains(string(b), "SECRET") || strings.Contains(string(b), "\x1b") {
+		t.Errorf("detail or escape sent: %s", b)
+	}
+
+	// many problems: cut to the platform's limits, counts kept
+	rows = nil
+	for i := range 400 {
+		rows = append(rows, state.Row{Key: strings.Repeat("k", 10) + string(rune('a'+i%26)) + string(rune('a'+i/26)), Label: strings.Repeat("h", 300),
+			Check: "disk", Subject: strings.Repeat("s", 300), State: state.Alerting, Since: now})
+	}
+	s = centralStatus(time.Unix(now, 0), 1, 1, rows, nil, nil, now)
+	if s.Alerting != 400 || len(s.Problems) > maxCentralProblems || len(s.Problems[0].Host) != maxCentralText {
+		t.Errorf("cut: alerting %d, lines %d, host %d", s.Alerting, len(s.Problems), len(s.Problems[0].Host))
+	}
+	if b, _ := json.Marshal(s); len(b) > report.MaxItemData {
+		t.Errorf("item of %d bytes", len(b))
+	}
+}
+
+// A real run's state reaches the platform: one batch, monitora's component, the token only in
+// the header, and what was not taken stays queued for the next run.
+func TestReportCentral(t *testing.T) {
+	var mu sync.Mutex
+	var got []report.Batch
+	var auth []string
+	status := http.StatusAccepted
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := report.ReadBatch(io.LimitReader(r.Body, 1<<20))
+		mu.Lock()
+		defer mu.Unlock()
+		got, auth = append(got, b), append(auth, r.Header.Get("Authorization"))
+		w.WriteHeader(status)
+	}))
+	defer ts.Close()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("web-1 web\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VIGIA_CENTRAL_TOKEN", "vigia_test_secret")
+	cfg, err := config.Load(dir, []string{"VIGIA_DB=" + testdb.Target(t, dir), "VIGIA_LOG=-",
+		"VIGIA_CENTRAL_URL=" + ts.URL, "VIGIA_CENTRAL_TOKEN_ENV=VIGIA_CENTRAL_TOKEN", "VIGIA_INSTANCE_NAME=monitora (test)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := state.Open(cfg.DB, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Put(state.Key("web", "disk", "/"), "web", "disk", "/", state.Entry{State: state.Alerting, Since: time.Now().Unix() - 60}, 1); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard, quiet: true}
+
+	status = http.StatusServiceUnavailable // the platform is away: queued
+	a.reportCentral(st, nil, 1, 4, time.Now())
+	status = http.StatusAccepted
+	a.reportCentral(st, nil, 1, 4, time.Now()) // the next run replaces the queued state and sends it
+	mu.Lock()
+	defer mu.Unlock()
+	// the batch the platform missed goes again, then this run's state
+	if len(got) != 3 || got[1].BatchID != got[0].BatchID {
+		t.Fatalf("%d batches", len(got))
+	}
+	b := got[2]
+	if b.Component != "monitora" || b.Instance != "monitora (test)" || len(b.Items) != 1 || auth[2] != "Bearer vigia_test_secret" {
+		t.Fatalf("batch: %s %q %d items, auth %q", b.Component, b.Instance, len(b.Items), auth[2])
+	}
+	it := b.Items[0]
+	var s report.MonitoraStatus
+	if err := json.Unmarshal(it.Data, &s); err != nil || it.Kind != report.KindMonitoraStatus || it.Key != report.MonitoraStatusKey {
+		t.Fatalf("item %s/%s: %v", it.Kind, it.Key, err)
+	}
+	if s.Alerting != 1 || s.Keys != 1 || s.Checks != 4 || len(s.Problems) != 1 || s.Problems[0].Host != "web" {
+		t.Errorf("status: %+v", s)
+	}
+	var n int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM report_queue`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("queue after a taken batch: %d (%v)", n, err)
+	}
+}
+
+// Reporting off by default; a token variable outside VIGIA_CENTRAL_* is refused.
+func TestCentralSettings(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.Load(dir, nil)
+	if err != nil || cfg.Central().Enabled() {
+		t.Fatalf("default: %v %v", err, cfg.Central())
+	}
+	if _, err := config.Load(dir, []string{"VIGIA_CENTRAL_URL=https://central.example", "VIGIA_CENTRAL_TOKEN_ENV=MASTODON_TOKEN"}); err == nil {
+		t.Error("a token from another variable accepted")
+	}
+	if _, err := config.Load(dir, []string{"VIGIA_CENTRAL_URL=http://central.example", "VIGIA_CENTRAL_TOKEN_ENV=VIGIA_CENTRAL_TOKEN"}); err == nil {
+		t.Error("plain http accepted")
+	}
+}
+
+// A run in the quiet window measures nothing (no SSH here) but still sends the stored state.
+func TestReportCentralQuiet(t *testing.T) {
+	var mu sync.Mutex
+	var got []report.Batch
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := report.ReadBatch(io.LimitReader(r.Body, 1<<20))
+		mu.Lock()
+		got = append(got, b)
+		mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer ts.Close()
+	dir := t.TempDir()
+	now := time.Now()
+	env := "QUIET_START=" + now.Add(-time.Hour).Format("15:04") + "\nQUIET_END=" + now.Add(time.Hour).Format("15:04") +
+		"\nVIGIA_LOG=-\nVIGIA_DB=" + testdb.Target(t, dir) + "\nVIGIA_CENTRAL_URL=" + ts.URL + "\nVIGIA_CENTRAL_TOKEN_ENV=VIGIA_CENTRAL_TOKEN\n"
+	for name, body := range map[string]string{"hosts.list": "web-1 web\ndb-1 db\n", "watch.env": env} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("VIGIA_CENTRAL_TOKEN", "vigia_test_secret")
+	if code := run([]string{"run", "--dir", dir}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("run: %d", code)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 1 || len(got[0].Items) != 1 {
+		t.Fatalf("%d batches", len(got))
+	}
+	var s report.MonitoraStatus
+	if err := json.Unmarshal(got[0].Items[0].Data, &s); err != nil || s.Hosts != 2 {
+		t.Errorf("status: %+v %v", s, err)
+	}
+}

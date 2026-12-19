@@ -225,6 +225,30 @@ Checks run after the built-ins, in file order.
   pings an Uptime Kuma push monitor, `down` when a notification failed. Set the monitor's
   interval above the timer's period.
 
+## Central platform (vigia)
+
+monitora can also report to [vigia](https://gitlab.gutocarvalho.net/open/gcn/vigia), the
+family's dashboard that shows each organization's apps in one place. After every run (in the
+quiet window too, with the state as stored) it sends its state: the counts (hosts, checks,
+keys, alerting, pending, acked) and each key that is not OK, with its host, check, subject,
+state, since, ack mode and the short message. Never the detail (command output, HTTP bodies),
+and nothing of the hosts' credentials. The connection goes out from monitora; vigia never
+reaches into the network.
+
+```yaml
+settings:
+  vigia_central:
+    url: https://vigia.example
+    token_env: VIGIA_CENTRAL_TOKEN   # the variable with the installation's token, in watch.env
+  instance: monitora (main)          # how vigia names this installation (default: the host name)
+```
+
+or, in watch.env, `VIGIA_CENTRAL_URL`, `VIGIA_CENTRAL_TOKEN_ENV` and `VIGIA_INSTANCE_NAME`. The
+token comes from vigia (an installation of the `monitora` component). It is read only from the
+variable named, which must start with `VIGIA_CENTRAL_`, and it is sent only to that URL. The
+queue lives in monitora's database: what vigia did not take (vigia down, a network failure) goes
+with the next run. Errors are logged and never fail a run.
+
 ## API (`monitora serve`)
 
 `monitora serve` is a read-only JSON API over what `run` stored, so other apps can ask what is
@@ -342,6 +366,8 @@ The settings below marked in [`vigia.yaml.example`](vigia.yaml.example) may also
 | `VIGIA_PARALLEL` | `8` | hosts measured at once |
 | `VIGIA_GC_RUNS` | `72` | forget keys not seen for N runs (`0` = never) |
 | `VIGIA_KUMA_PUSH_URL` | — | heartbeat after each run |
+| `VIGIA_CENTRAL_URL`, `VIGIA_CENTRAL_TOKEN_ENV` | — | report to vigia ([Central platform](#central-platform-vigia)); the token in the variable named, `VIGIA_CENTRAL_*` |
+| `VIGIA_INSTANCE_NAME` | the host name | how vigia names this installation |
 | `VIGIA_LISTEN` | `:8080` | `serve`'s address |
 | `VIGIA_TOKENS` | `DIR/tokens.json` | the API's tokens |
 | `VIGIA_LATE_MINUTES` | `45` | `serve`'s health degrades when the last run is older |

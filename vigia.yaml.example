@@ -13,6 +13,10 @@ settings:
   timeouts: {ssh: 10, run: 90, pve_probe: 5, pve_exec: 60, pve_lock_wait: 20}
   mastodon: {max_chars: 500}   # the channels themselves (URLs, targets, tokens) stay in watch.env,
                                # so a refused file with no good copy can still alert
+  # vigia_central:               # report to vigia, the central platform, after every run
+  #   url: https://vigia.example
+  #   token_env: VIGIA_CENTRAL_TOKEN   # the token itself stays in watch.env
+  # instance: monitora (main)
 
 thresholds:           # the base for every host
   disk_pct: 85

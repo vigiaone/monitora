@@ -3,6 +3,20 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.7.0 — 2026-12-19
+
+### Added
+- **Reporting to vigia**, the family's central dashboard (goweb `report`, kind
+  `KindMonitoraStatus`). After every run monitora sends its state: the counts and the keys
+  that are not OK, with host, check, subject, state, since, ack mode and the short message;
+  never the detail. A run in the quiet window sends the stored state, so vigia hears from
+  monitora every run. Settings: `vigia_central` (`url`, `token_env`) and `instance` in
+  vigia.yaml, or `VIGIA_CENTRAL_URL`, `VIGIA_CENTRAL_TOKEN_ENV` and `VIGIA_INSTANCE_NAME`. The
+  queue is a table in monitora's database (created by the next run); errors are only logged.
+
+### Changed
+- goweb 0.11.0 → 0.20.1.
+
 ## 2.6.0 — 2026-12-19
 
 ### Changed

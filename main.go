@@ -311,6 +311,7 @@ func (a *app) sweep(report, dry, claude bool) int {
 			a.log("%s", a.lang.T("log.quiet", a.cfg.QuietFrom, a.cfg.QuietTo))
 			a.heartbeat("up", "quiet window", start)
 			a.recordRun(state.LastRun{Status: "quiet"}, start)
+			a.reportQuiet()
 			return 0
 		}
 	}
@@ -416,6 +417,7 @@ func (a *app) sweep(report, dry, claude bool) int {
 			lr.Status = "notify_failed"
 		}
 		a.recordRun(lr, start)
+		a.reportCentral(st, measured, len(hosts), len(cks), time.Now())
 	}
 	return code
 }
