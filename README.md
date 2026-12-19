@@ -351,6 +351,17 @@ The settings below marked in [`vigia.yaml.example`](vigia.yaml.example) may also
 
 ## Deploy
 
+### Docker image
+
+Public: pulling needs no account. The image is
+[`registry.gutocarvalho.net/images/vigia`](https://gitlab.gutocarvalho.net/images/vigia/container_registry).
+Each build is tagged `X.Y.Z-BUILD` (immutable: pin this one), `X.Y.Z` and `latest`; the
+versions are in the [CHANGELOG](CHANGELOG.md).
+
+```sh
+docker pull registry.gutocarvalho.net/images/vigia:latest
+```
+
 ```sh
 # on the runner (outside the infrastructure it watches)
 install -m 0755 vigia-X.Y.Z-BUILD-linux-amd64 ~/bin/vigia     # the CI artifact
