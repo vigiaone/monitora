@@ -3,7 +3,7 @@
 // it: they stay in watch.env or the environment, and the file refuses any key it does not know.
 // Each setting stands for one watch.env variable and goes through the same checks.
 //
-// vigia must keep watching when someone commits a broken file, so the last accepted body is
+// monitora must keep watching when someone commits a broken file, so the last accepted body is
 // kept next to it (a file, not the database: the database may be what is down). A refused file
 // runs on that copy and says so.
 package vfile
@@ -22,13 +22,13 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/inventory"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
 )
 
-// Name is the file's default name in vigia's directory; VIGIA_CONFIG names another.
+// Name is the file's default name in monitora's directory; VIGIA_CONFIG names another.
 const Name = "vigia.yaml"
 
 // LastGoodName is the copy of the last accepted file, next to it.
@@ -184,7 +184,7 @@ func Path(dir string, environ []string) string {
 	return p
 }
 
-// Load reads and validates the file at path. It returns nil, nil when there is no file (vigia
+// Load reads and validates the file at path. It returns nil, nil when there is no file (monitora
 // then reads hosts.list, profiles.d/ and checks.toml). Nothing falls back here: the caller
 // decides (LastGood), because only it can tell whether the settings also pass with watch.env.
 func Load(path string) (*File, error) {

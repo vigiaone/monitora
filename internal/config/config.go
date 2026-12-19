@@ -1,4 +1,4 @@
-// Package config reads vigia's settings the way the bash version did: defaults, then the
+// Package config reads monitora's settings the way the bash version did: defaults, then the
 // process environment, then watch.env (it was sourced, so it won over the environment), and
 // per host a profile from profiles.d/ on top. watch.env and profiles are shell-style
 // KEY=value files; anything that would need a shell to evaluate is rejected, never guessed.
@@ -143,7 +143,7 @@ func LoadWith(dir string, environ []string, ov *Overlay) (*Config, error) {
 		DB:             get("VIGIA_DB", filepath.Join(dir, "state.db")),
 		LogFile:        get("VIGIA_LOG", filepath.Join(dir, "watch.log")),
 		Lang:           get("VIGIA_LANG", "en"),
-		Label:          get("WATCH_LABEL", "vigia"),
+		Label:          get("WATCH_LABEL", "monitora"),
 		QuietFrom:      get("QUIET_START", ""),
 		QuietTo:        get("QUIET_END", ""),
 		SSHConfig:      get("VIGIA_SSH_CONFIG", filepath.Join(home, ".ssh", "config")),

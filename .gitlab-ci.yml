@@ -1,7 +1,7 @@
 # Shared security stage (betterleaks, govulncheck and trivy block; the rest is informative), then
-# vet, gofmt, the tests (TestChangelogHasVersion included) and govulncheck. `vigia run` runs on a
+# vet, gofmt, the tests (TestChangelogHasVersion included) and govulncheck. `monitora run` runs on a
 # host (it needs the operator's ssh keys), so it ships as a static linux/amd64 binary kept as an
-# artifact; `vigia serve` (the API) also ships as an image, registry.gutocarvalho.net/images/vigia
+# artifact; `monitora serve` (the API) also ships as an image, registry.gutocarvalho.net/images/monitora
 # with tags X.Y.Z-BUILD (immutable, pin this one), X.Y.Z and latest. The bash version keeps its
 # syntax check until it is removed.
 include:
@@ -47,8 +47,8 @@ build:
     GOARCH: amd64
   script:
     - V="$(cat VERSION)"
-    - go build -trimpath -ldflags="-s -w -X main.build=$CI_PIPELINE_ID" -o "dist/vigia-$V-$CI_PIPELINE_ID-linux-amd64" .
-    - cd dist && sha256sum vigia-* > SHA256SUMS
+    - go build -trimpath -ldflags="-s -w -X main.build=$CI_PIPELINE_ID" -o "dist/monitora-$V-$CI_PIPELINE_ID-linux-amd64" .
+    - cd dist && sha256sum monitora-* > SHA256SUMS
   artifacts:
     paths: [dist/]
     expire_in: 1 year
@@ -62,7 +62,7 @@ docker:
     - docker:27-dind
   variables:
     DOCKER_TLS_CERTDIR: "/certs"
-    IMAGE: registry.gutocarvalho.net/images/vigia
+    IMAGE: registry.gutocarvalho.net/images/monitora
   before_script:
     - echo "$IMAGES_REGISTRY_PASSWORD" | docker login -u "$IMAGES_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:

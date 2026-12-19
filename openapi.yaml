@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
-  title: vigia API
+  title: monitora API
   version: "1"
-  summary: What vigia knows about the fleet, read from its last runs.
+  summary: What monitora knows about the fleet, read from its last runs.
   description: |
-    Read-only, tokens only (vigia has no sign-in): `Authorization: Bearer vigia_...`, made
-    with `vigia token add <name>`. It reads what `vigia run` stored and never measures,
+    Read-only, tokens only (monitora has no sign-in): `Authorization: Bearer vigia_...`, made
+    with `monitora token add <name>`. It reads what `monitora run` stored and never measures,
     writes or sends anything.
 
     Shape shared by every app of the family (open/gcn/goweb, docs/api-standard.md): JSON
@@ -43,7 +43,7 @@ paths:
                       type: object
                       required: [alias, label, status, keys, problems]
                       properties:
-                        alias: {type: string, description: "How vigia reaches it: an ssh alias, local, lxc:<node>:<vmid> or vm:<node>:<vmid>."}
+                        alias: {type: string, description: "How monitora reaches it: an ssh alias, local, lxc:<node>:<vmid> or vm:<node>:<vmid>."}
                         label: {type: string, description: The name alerts use.}
                         profile: {type: string}
                         status: {$ref: "#/components/schemas/StateName"}
@@ -222,7 +222,7 @@ paths:
       tags: [write]
       operationId: requestRun
       summary: Ask for a run now (scope runs:write)
-      description: "The runner host picks the request up within a minute (`vigia run --if-requested`). One request waits at most: asking again returns it with `created: false`."
+      description: "The runner host picks the request up within a minute (`monitora run --if-requested`). One request waits at most: asking again returns it with `created: false`."
       responses:
         "202":
           description: The waiting request.
@@ -247,7 +247,7 @@ paths:
       tags: [meta]
       operationId: config
       summary: Where the configuration comes from
-      description: "No value and no secret: whether vigia reads vigia.yaml (`file`) or the old files (`legacy`), the file's digest, whether it runs on the last good copy because the file was refused, and which sections the file sets."
+      description: "No value and no secret: whether monitora reads vigia.yaml (`file`) or the old files (`legacy`), the file's digest, whether it runs on the last good copy because the file was refused, and which sections the file sets."
       responses:
         "200":
           description: The configuration's source.
@@ -311,7 +311,7 @@ components:
     bearer:
       type: http
       scheme: bearer
-      description: "`vigia_<id>_<secret>`, one per consumer: `vigia token add <consumer> [--days N]`."
+      description: "`vigia_<id>_<secret>`, one per consumer: `monitora token add <consumer> [--days N]`."
   parameters:
     limit:
       name: limit

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/inventory"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/remote"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/remote"
 )
 
 // fake answers commands by substring.

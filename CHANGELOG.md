@@ -1,7 +1,20 @@
 # Changelog
 
-All notable changes to vigia (the `watch` fleet watcher). Versions follow
+All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
+
+## 2.6.0 — 2026-12-19
+
+### Changed
+- **The project is now called monitora** (formerly vigia): "vigia" is the name of the family and
+  of its central dashboard. The binary is `monitora`, the image
+  `registry.gutocarvalho.net/images/monitora`, and the panel, the CLI and the alerts say
+  monitora (the self-alert is `[<label>/state]` with check `monitora`; `WATCH_LABEL` defaults
+  to `monitora`).
+- Kept so an existing install keeps working: the `VIGIA_*` variables, `vigia.yaml`, the API
+  tokens (`vigia_...`), the database and its migrations, the session and language cookies.
+  An install only changes the binary's path (and the image) and, to keep the old label in its
+  alerts, sets `WATCH_LABEL=vigia`.
 
 ## 2.5.0 — 2026-12-18
 

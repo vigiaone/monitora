@@ -14,7 +14,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
 )
 
 var at = time.Date(2026, 12, 15, 16, 29, 16, 0, time.UTC)
@@ -44,7 +44,7 @@ func golden(t *testing.T, file, got string) {
 func TestDigest(t *testing.T) {
 	h, lines := Digest("pt", "watch-pt", at, evs)
 	golden(t, "testdata/digest.pt.golden", Text(h, lines)+"\n")
-	h, lines = Digest("en", "vigia", at, evs)
+	h, lines = Digest("en", "monitora", at, evs)
 	golden(t, "testdata/digest.en.golden", Text(h, lines)+"\n")
 }
 

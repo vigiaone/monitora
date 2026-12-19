@@ -13,14 +13,14 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/testdb"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/vfile"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/testdb"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/vfile"
 )
 
-// apiWorld: a vigia directory with an inventory, a declared check carrying a secret in its
+// apiWorld: a monitora directory with an inventory, a declared check carrying a secret in its
 // URL, a stored state and one ack; and the API on top of it.
 func apiWorld(t *testing.T) (*httptest.Server, *server, string) {
 	t.Helper()
@@ -183,7 +183,7 @@ func TestAPIReads(t *testing.T) {
 	}
 
 	code, v = apiGet(t, ts.URL+"/api/v1/health", tok)
-	if code != 200 || v["status"] != "ok" || v["app"] != "vigia" {
+	if code != 200 || v["status"] != "ok" || v["app"] != "monitora" {
 		t.Fatalf("health: %d %v", code, v)
 	}
 	s.now = func() time.Time { return time.Now().Add(time.Hour) }

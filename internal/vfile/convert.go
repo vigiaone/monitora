@@ -6,8 +6,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/inventory"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
 )
 
 // fileKeys maps each watch.env variable the file can hold to its key. Variables not listed
@@ -107,7 +107,7 @@ func setSetting(s *Settings, k, v string) bool {
 	return true
 }
 
-// Old is what vigia read before vigia.yaml: watch.env's own variables (not the process
+// Old is what monitora read before vigia.yaml: watch.env's own variables (not the process
 // environment), the inventory, the profile files that exist, and checks.toml.
 type Old struct {
 	EnvFile  map[string]string
@@ -117,7 +117,7 @@ type Old struct {
 	Local    string // the runner's short host name
 }
 
-// Convert writes the vigia.yaml that makes vigia read Old the same way: the same labels (so the
+// Convert writes the vigia.yaml that makes monitora read Old the same way: the same labels (so the
 // same state keys), thresholds and checks. moved lists the watch.env variables now in the file
 // (remove them from watch.env, which would otherwise be overridden anyway); notes say what
 // changed form. A label the file cannot hold is an error, never renamed: renaming would start
@@ -186,7 +186,7 @@ func Convert(o Old) (body []byte, moved, notes []string, err error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	body = append([]byte("# vigia.yaml (decision 0005), written by `vigia config import`.\n# Secrets, paths and the listen address stay in watch.env.\n"), out...)
+	body = append([]byte("# vigia.yaml (decision 0005), written by `monitora config import`.\n# Secrets, paths and the listen address stay in watch.env.\n"), out...)
 	if _, err := Parse(body); err != nil {
 		return nil, nil, nil, fmt.Errorf("the converted file does not pass: %v", err)
 	}

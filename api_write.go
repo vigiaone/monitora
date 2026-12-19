@@ -11,7 +11,7 @@ import (
 )
 
 // The API's writes (decision 0006): the same functions as the panel, behind scoped tokens
-// (`vigia token add NAME --scope acks:write --scope runs:write`). A read token (no scope, or
+// (`monitora token add NAME --scope acks:write --scope runs:write`). A read token (no scope, or
 // "read") never writes.
 const (
 	scopeAcks = "acks:write"

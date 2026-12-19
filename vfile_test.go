@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/vfile"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/vfile"
 )
 
 // loadApp builds the app the way run() does, for comparing two directories.
@@ -63,7 +63,7 @@ func view(t *testing.T, a *app) ([]seen, []string, map[string]string) {
 	return out, names, settings
 }
 
-// TestConfigImportReadsTheSame: the converted vigia.yaml makes vigia see the same hosts,
+// TestConfigImportReadsTheSame: the converted vigia.yaml makes monitora see the same hosts,
 // labels (so the same state keys), thresholds, checks and settings as the old files did.
 func TestConfigImportReadsTheSame(t *testing.T) {
 	old := t.TempDir()
@@ -229,7 +229,7 @@ func TestConfigRefusedStillAlerts(t *testing.T) {
 	if out, code := cli(t, dir, "run", "--claude-fmt"); code != 0 || !strings.Contains(out, "STATE|runner|web|http|OK") {
 		t.Fatalf("run on the last good copy: %d\n%s", code, out)
 	}
-	if m := masto(); len(m) != 1 || !strings.Contains(m[0], "🔴 test-watch [vigia/config] vigia.yaml recusado — rodando com a última cópia boa") {
+	if m := masto(); len(m) != 1 || !strings.Contains(m[0], "🔴 test-watch [monitora/config] vigia.yaml recusado — rodando com a última cópia boa") {
 		t.Fatalf("refused alert: %q", m)
 	}
 	cli(t, dir, "run")
@@ -240,12 +240,12 @@ func TestConfigRefusedStillAlerts(t *testing.T) {
 	f, _, _ := strings.Cut(strings.TrimSpace(string(first)), "|")
 	_ = os.WriteFile(marker, []byte(fmt.Sprintf("%s|%d\n", f, time.Now().Add(-storeRenotify-time.Minute).Unix())), 0o600)
 	cli(t, dir, "run")
-	if m := masto(); len(m) != 2 || !strings.Contains(m[1], "🔁 (ainda) test-watch [vigia/config]") {
+	if m := masto(); len(m) != 2 || !strings.Contains(m[1], "🔁 (ainda) test-watch [monitora/config]") {
 		t.Fatalf("reminder: %q", m)
 	}
 	_ = os.WriteFile(p, []byte(yamlBody(srv.URL, "")), 0o600)
 	cli(t, dir, "run")
-	if m := masto(); len(m) != 3 || !strings.Contains(m[2], "✅ (ok) test-watch [vigia/config] vigia.yaml aceito de novo depois de") {
+	if m := masto(); len(m) != 3 || !strings.Contains(m[2], "✅ (ok) test-watch [monitora/config] vigia.yaml aceito de novo depois de") {
 		t.Fatalf("recovery: %q", m)
 	}
 	if _, err := os.Stat(marker); err == nil {

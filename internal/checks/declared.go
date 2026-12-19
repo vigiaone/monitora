@@ -17,8 +17,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
 )
 
 // Spec is one [[check]] of checks.toml: a generic check (unit, port, http, dig, cert)
@@ -352,7 +352,7 @@ func (s *Spec) fetch(ctx context.Context) (bool, map[string]string) {
 		vars["body"] = cutRunes(Squeeze(redact(err)), 120)
 		return true, vars
 	}
-	req.Header.Set("User-Agent", "vigia")
+	req.Header.Set("User-Agent", "monitora")
 	resp, err := s.httpClient().Do(req) // #nosec G107 -- the operator's configured URL
 	if err != nil {
 		vars["body"] = cutRunes(Squeeze(redact(err)), 120)

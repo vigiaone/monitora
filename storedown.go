@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/alert"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/alert"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
 )
 
-// When the state database does not answer, vigia must still say so (decision 0004): the
+// When the state database does not answer, monitora must still say so (decision 0004): the
 // database may be the very thing that broke. Without state there is no dedup, so the run sends
 // one alert about the database, with how many problems it measured but could not judge, and
 // repeats it every storeRenotify. The dedup lives in a marker file next to the inventory
@@ -25,7 +25,7 @@ const (
 	storeMarker   = ".store-down"
 	configMarker  = ".config-refused"
 	storeRenotify = 6 * time.Hour
-	storeCheck    = "vigia"
+	storeCheck    = "monitora"
 	storeSubject  = "state"
 	configSubject = "config"
 )
@@ -34,7 +34,7 @@ func (a *app) markerPath(name string) string { return filepath.Join(a.cfg.Dir, n
 
 // readMarker returns when a self-alert started and when it was last announced (0, 0 = none).
 func (a *app) readMarker(name string) (first, last int64) {
-	b, err := os.ReadFile(a.markerPath(name)) // #nosec G304 -- a fixed name in vigia's directory
+	b, err := os.ReadFile(a.markerPath(name)) // #nosec G304 -- a fixed name in monitora's directory
 	if err != nil {
 		return 0, 0
 	}
@@ -44,9 +44,9 @@ func (a *app) readMarker(name string) (first, last int64) {
 	return first, last
 }
 
-// selfAlert is an alert about vigia itself (its database, its config file) that cannot live in
+// selfAlert is an alert about monitora itself (its database, its config file) that cannot live in
 // the state machine: announced once, repeated every storeRenotify, deduplicated by a marker
-// file in vigia's directory.
+// file in monitora's directory.
 func (a *app) selfAlert(ctx context.Context, marker, subject, msg string) {
 	now := time.Now().Unix()
 	first, last := a.readMarker(marker)

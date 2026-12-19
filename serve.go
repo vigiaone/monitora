@@ -19,12 +19,12 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/vfile"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/vfile"
 )
 
-// `vigia serve` is the read-only API (goweb's api style, decision 0009 there; 0003 here),
+// `monitora serve` is the read-only API (goweb's api style, decision 0009 there; 0003 here),
 // so the other apps can ask what is wrong in the fleet. It reads what `run` stored: it never
 // takes the lock, writes the state, measures or sends, and it holds no secret (it needs no
 // watch.env). Every route needs a token (auth.RequireBearer). With VIGIA_BASE_URL set, serve
@@ -66,7 +66,7 @@ func (a *app) newServer() (*server, error) {
 	if err != nil {
 		return nil, err
 	}
-	ac.App, ac.Title, ac.Family, ac.Version = "vigia", "vigia", "gcn", version
+	ac.App, ac.Title, ac.Family, ac.Version = "vigia", "monitora", "gcn", version
 	ac.Lang = s.language
 	ac.OnError = func(w http.ResponseWriter, r *http.Request, status int, key string) {
 		s.renderError(w, r, status, "auth_"+key)
@@ -164,9 +164,9 @@ func (a *app) serve(healthcheck bool) int {
 		_ = srv.Shutdown(sctx)
 	}()
 	if s.auth != nil {
-		a.log("vigia %s serving the panel and the API on %s", version, a.cfg.Listen)
+		a.log("monitora %s serving the panel and the API on %s", version, a.cfg.Listen)
 	} else {
-		a.log("vigia %s serving the API on %s", version, a.cfg.Listen)
+		a.log("monitora %s serving the API on %s", version, a.cfg.Listen)
 	}
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		a.log("serve: %v", err)
@@ -572,7 +572,7 @@ func (s *server) apiAcks(w http.ResponseWriter, _ *http.Request) {
 // GET /api/v1/health: the database answers and the last run is recent. A run inside the
 // quiet window counts as a run (it measured nothing on purpose).
 func (s *server) apiHealth(w http.ResponseWriter, _ *http.Request) {
-	h := api.Health{App: "vigia", Version: version, Checks: map[string]api.Check{}}
+	h := api.Health{App: "monitora", Version: version, Checks: map[string]api.Check{}}
 	st, release, err := s.store()
 	if err != nil {
 		s.app.log("api health: %v", err)

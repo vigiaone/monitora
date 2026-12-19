@@ -16,9 +16,9 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/relnotes"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/relnotes"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
 )
 
 // The panel (decision 0006): the fleet as the API sees it, behind goweb's sign-in. Viewers
@@ -182,7 +182,7 @@ func (s *server) panelRoutes(mux *http.ServeMux) {
 		_, _ = w.Write([]byte("User-agent: *\nDisallow: /\n"))
 	})
 	mux.HandleFunc("GET /release-notes", s.pageNotes)
-	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("vigia", version, releases))
+	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("monitora", version, releases))
 	s.auth.Register(mux)
 	view := func(h http.HandlerFunc) http.Handler {
 		return s.auth.Require(auth.Viewer, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

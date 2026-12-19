@@ -10,13 +10,13 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/alert"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/inventory"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/remote"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/alert"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/remote"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
 )
 
 // Sweep is one pass over the inventory.

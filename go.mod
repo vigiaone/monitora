@@ -1,4 +1,4 @@
-module gitlab.gutocarvalho.net/open/gcn/vigia
+module gitlab.gutocarvalho.net/open/gcn/monitora
 
 go 1.26.0
 

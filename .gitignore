@@ -13,7 +13,7 @@ checks.toml
 !checks.toml.example
 
 # built binary
-/vigia
+/monitora
 /dist/
 
 # local / temporary inventories

@@ -1,5 +1,5 @@
 # checks.toml — site-specific checks, declared instead of coded. Copy to checks.toml (it is
-# gitignored: it names your hosts and URLs). vigia runs them after the built-in reach, disk,
+# gitignored: it names your hosts and URLs). monitora runs them after the built-in reach, disk,
 # inode, mem and load, in file order, on the hosts listed in `hosts` (inventory label or
 # alias; "local" = the runner; "*" = every host).
 #

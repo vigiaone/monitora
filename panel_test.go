@@ -17,9 +17,9 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
 )
 
 // panelWorld is apiWorld's fleet behind the panel: a TLS server, a local account at level
@@ -131,7 +131,7 @@ func TestPanelNeedsSignIn(t *testing.T) {
 			t.Errorf("%s signed out: %d %s", p, res.StatusCode, res.Header.Get("Location"))
 		}
 	}
-	for _, p := range []string{"/assets/style.css", "/assets/vigia.css", "/release-notes", "/release-notes.json", "/healthz", "/login", "/robots.txt"} {
+	for _, p := range []string{"/assets/style.css", "/assets/monitora.css", "/release-notes", "/release-notes.json", "/healthz", "/login", "/robots.txt"} {
 		if res, _ := w.get(t, w.anon, p); res.StatusCode != 200 {
 			t.Errorf("%s signed out: %d", p, res.StatusCode)
 		}
@@ -162,7 +162,7 @@ func TestPanelPages(t *testing.T) {
 			if inline.MatchString(body) {
 				t.Errorf("%s has something inline", p)
 			}
-			if !strings.Contains(body, `<html lang="`+lang+`" data-family="gcn">`) || !strings.Contains(body, "vigia "+version) {
+			if !strings.Contains(body, `<html lang="`+lang+`" data-family="gcn">`) || !strings.Contains(body, "monitora "+version) {
 				t.Errorf("%s %s: not the family's page", lang, p)
 			}
 			if strings.Contains(body, `action="/ack"`) || strings.Contains(body, `action="/run"`) {

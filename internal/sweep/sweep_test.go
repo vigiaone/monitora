@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/alert"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/inventory"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/testdb"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/alert"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/testdb"
 )
 
 func memStore(t *testing.T) *state.Store {

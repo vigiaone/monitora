@@ -20,7 +20,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
 )
 
 // Event is one notification-worthy change.

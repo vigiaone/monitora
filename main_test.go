@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/testdb"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/testdb"
 )
 
 // TestChangelogHasVersion: every VERSION needs its "## X.Y.Z" entry in CHANGELOG.md.
@@ -48,7 +48,7 @@ func TestAckCommands(t *testing.T) {
 	t.Setenv("HOME", dir)
 	// a directory without hosts.list is refused (the ack would land where the timer never looks)
 	if out, code := cli(t, dir, "ack", "web-1", "disk", "/opt"); code != 2 || !strings.Contains(out, "hosts.list not found") {
-		t.Fatalf("ack outside vigia's directory: %q %d", out, code)
+		t.Fatalf("ack outside monitora's directory: %q %d", out, code)
 	}
 	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("web-1\n"), 0o600)
 	if out, code := cli(t, dir, "acks"); code != 0 || out != "(nenhum ack ativo)\n" {
@@ -222,7 +222,7 @@ LOAD_FACTOR=10000
 	if out, code := cli(t, dir, "run"); code != 1 {
 		t.Fatalf("run with the database down: %d\n%s", code, out)
 	}
-	if len(masto) != 1 || !strings.Contains(masto[0], "🔴 test-watch [vigia/state] banco de estado inacessível — 1 problemas") {
+	if len(masto) != 1 || !strings.Contains(masto[0], "🔴 test-watch [monitora/state] banco de estado inacessível — 1 problemas") {
 		t.Fatalf("store down alert: %q", masto)
 	}
 	if strings.Contains(masto[0], "nobody") || strings.Contains(masto[0], "127.0.0.1") {
@@ -237,7 +237,7 @@ LOAD_FACTOR=10000
 	f, _, _ := strings.Cut(strings.TrimSpace(string(first)), "|")
 	_ = os.WriteFile(marker, []byte(fmt.Sprintf("%s|%d\n", f, time.Now().Add(-storeRenotify-time.Minute).Unix())), 0o600)
 	cli(t, dir, "run")
-	if len(masto) != 2 || !strings.Contains(masto[1], "🔁 (ainda) test-watch [vigia/state]") {
+	if len(masto) != 2 || !strings.Contains(masto[1], "🔁 (ainda) test-watch [monitora/state]") {
 		t.Fatalf("reminder: %q", masto)
 	}
 	if strings.Join(kuma, ",") != "down,down,down" {
@@ -249,7 +249,7 @@ LOAD_FACTOR=10000
 		t.Fatalf("run with the database back: %d\n%s", code, out)
 	}
 	all := strings.Join(masto[2:], "\n")
-	if !strings.Contains(all, "✅ (ok) test-watch [vigia/state] banco de estado de volta depois de") || !strings.Contains(all, "🔴 runner [web/http]") {
+	if !strings.Contains(all, "✅ (ok) test-watch [monitora/state] banco de estado de volta depois de") || !strings.Contains(all, "🔴 runner [web/http]") {
 		t.Errorf("after recovery: %q", masto[2:])
 	}
 	if _, err := os.Stat(marker); err == nil {

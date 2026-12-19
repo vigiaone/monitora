@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-// HostConfig is what vigia uses from an ~/.ssh/config entry. Unset fields are empty.
+// HostConfig is what monitora uses from an ~/.ssh/config entry. Unset fields are empty.
 type HostConfig struct {
 	Alias                 string
 	HostName              string
@@ -37,7 +37,7 @@ type block struct {
 	opts     [][2]string // lowercased key, value
 }
 
-// supported lists the keywords vigia honours; everything else is ignored, except the ones in
+// supported lists the keywords monitora honours; everything else is ignored, except the ones in
 // refused, which would change how a connection is made and are rejected instead of being
 // silently dropped.
 var supported = map[string]bool{
@@ -75,9 +75,9 @@ func ParseSSHConfig(file string) (*SSHConfig, error) {
 			c.blocks = append(c.blocks, cur)
 			cur = block{patterns: strings.Fields(val)}
 		case refused[key]:
-			return nil, fmt.Errorf("%s:%d: %s is not supported by vigia", file, n, key)
+			return nil, fmt.Errorf("%s:%d: %s is not supported by monitora", file, n, key)
 		case key == "include":
-			return nil, fmt.Errorf("%s:%d: Include is not supported by vigia", file, n)
+			return nil, fmt.Errorf("%s:%d: Include is not supported by monitora", file, n)
 		case supported[key]:
 			cur.opts = append(cur.opts, [2]string{key, unquote(val)})
 		}
@@ -119,7 +119,7 @@ func (b block) matches(alias string) bool {
 	return ok
 }
 
-// Lookup resolves an alias the way ssh does for the options vigia supports.
+// Lookup resolves an alias the way ssh does for the options monitora supports.
 func (c *SSHConfig) Lookup(alias string) HostConfig {
 	h := HostConfig{Alias: alias}
 	seen := map[string]bool{}

@@ -1,4 +1,4 @@
-# vigia
+# monitora
 
 A **minimalist** proactive fleet watcher. One static binary that, on a timer (every ~20 min),
 sweeps an inventory of hosts and **only nudges you when something crosses a threshold**: a full
@@ -9,10 +9,18 @@ and/or an **ntfy** push. You see it, you fix it.
 > Philosophy: objective and pragmatic. A solo operator doesn't need an observability stack;
 > they need a reliable nudge when (and **only** when) something is worth a look.
 
+**Formerly vigia.** Since 2.6.0 the project is called monitora, like its siblings
+[atualiza](https://gitlab.gutocarvalho.net/open/bolha/atualiza),
+[rastreia](https://gitlab.gutocarvalho.net/open/gcn/rastreia) and
+[registra](https://gitlab.gutocarvalho.net/open/bolha/registra); "vigia" is now the name of the
+family and of its central dashboard. The binary and the image are `monitora`; the settings keep
+their names (`VIGIA_*` variables, `vigia.yaml`), so an existing install only changes the binary's
+path and the image.
+
 Works on any infrastructure you can reach over SSH, plus local checks and Proxmox guests (LXC
 through `pct exec`, VMs through `qm guest exec`). Nothing to install on the hosts.
 
-vigia 2.x is the Go port of the original Bash script (1.x). It reads the same `hosts.list`,
+monitora 2.x is the Go port of the original Bash script (1.x). It reads the same `hosts.list`,
 `profiles.d/` and `watch.env`, keeps the same state machine, and sends the same messages. The
 Bash files stay in the repository for one release, as the rollback path and as the oracle the
 state-machine tests run against; they go in 2.2.
@@ -27,7 +35,7 @@ state-machine tests run against; they go in 2.2.
 - [Declared checks (`checks.toml`)](#declared-checks-checkstoml)
 - [Remote execution](#remote-execution)
 - [Notifications](#notifications)
-- [API (`vigia serve`)](#api-vigia-serve)
+- [API (`monitora serve`)](#api-monitora-serve)
 - [Configuration (`watch.env`)](#configuration-watchenv)
 - [Deploy](#deploy)
 - [Moving from the bash version](#moving-from-the-bash-version)
@@ -66,15 +74,15 @@ A state machine per `host + check + subject` (OK → PENDING → ALERTING):
 ## Commands
 
 ```sh
-vigia run                  # one sweep: state machine + notifications (the timer runs this)
-vigia run --dry-run        # the same, but prints the digest instead of sending it
-vigia report               # read-only table of the whole fleet: no state, no lock, no messages
-vigia ack <label> <check> <subject> [mute|daily|weekly|hourly|<sec>] [<Nd|Nh|Nm|Ns>]
-vigia unack <label> <check> <subject>
-vigia acks                 # list the acks
-vigia import               # import the bash version's state/ and acks/
-vigia config               # validate every input file (prints no secret)
-vigia version
+monitora run                  # one sweep: state machine + notifications (the timer runs this)
+monitora run --dry-run        # the same, but prints the digest instead of sending it
+monitora report               # read-only table of the whole fleet: no state, no lock, no messages
+monitora ack <label> <check> <subject> [mute|daily|weekly|hourly|<sec>] [<Nd|Nh|Nm|Ns>]
+monitora unack <label> <check> <subject>
+monitora acks                 # list the acks
+monitora import               # import the bash version's state/ and acks/
+monitora config               # validate every input file (prints no secret)
+monitora version
 ```
 
 Every command takes `--dir DIR` (default `$VIGIA_DIR`, else the current directory): the directory
@@ -86,7 +94,7 @@ nothing inside the quiet window (`QUIET_START`–`QUIET_END`). `--dry-run` still
 read-only: run it from anywhere, any time.
 
 ```
-$ vigia report
+$ monitora report
 HOST    CHECK  SUBJECT  STATUS  ACK       INFO
 -----------------------------------------------
 db-1    disk   /opt     ALERT   ACK:mute  88% used (limit 85%) — free 9.0GiB
@@ -103,11 +111,11 @@ When you **already know** about an alert, silence it without taking it off the r
 mutes the channels: the alert stays in `report`, tagged `ACK:...`.
 
 ```sh
-vigia ack proxmox-1 disk /var/lib/vz mute        # full silence
-vigia ack proxmox-1 disk /var/lib/vz daily       # remind once a day instead of every 6 h
-vigia ack proxmox-1 disk /var/lib/vz daily 30d   # ...and the ack expires in 30 days
-vigia unack proxmox-1 disk /var/lib/vz
-vigia acks
+monitora ack proxmox-1 disk /var/lib/vz mute        # full silence
+monitora ack proxmox-1 disk /var/lib/vz daily       # remind once a day instead of every 6 h
+monitora ack proxmox-1 disk /var/lib/vz daily 30d   # ...and the ack expires in 30 days
+monitora unack proxmox-1 disk /var/lib/vz
+monitora acks
 ```
 
 An acked alert does not send its first message; `mute` also swallows the recovery. The ack
@@ -121,16 +129,16 @@ Since 2.3, one file holds the settings, thresholds, profiles, hosts, checks and 
 have:
 
 ```sh
-vigia config import --dir DIR > /tmp/vigia.yaml   # prints; writes nothing
+monitora config import --dir DIR > /tmp/vigia.yaml   # prints; writes nothing
 # review it, move it to DIR/vigia.yaml, remove the variables it lists from watch.env
-vigia config --dir DIR                             # says which source is in use
+monitora config --dir DIR                             # says which source is in use
 ```
 
 - Precedence: defaults < environment < `watch.env` < `vigia.yaml` < profile. Secrets, file
   paths, `VIGIA_DB`, `VIGIA_LISTEN` and the notification channels (URLs, targets, tokens) stay
   in `watch.env`, so a broken file can still alert; any other key is refused.
 - Acks in the file are permanent and read-only: a recovery does not clear them and
-  `ack`/`unack` refuse them (`vigia acks` marks them `(vigia.yaml)`). Acks from the CLI stay in
+  `ack`/`unack` refuse them (`monitora acks` marks them `(vigia.yaml)`). Acks from the CLI stay in
   the database, editable.
 - A broken file does not stop the watch: `run` goes on with the last file it accepted
   (`DIR/.vigia.yaml.lastgood`) and alerts "vigia.yaml refused", every 6 hours until it is fixed;
@@ -190,7 +198,7 @@ Checks run after the built-ins, in file order.
   `AddressFamily`; `ProxyCommand`, `Match` and `Include` are refused rather than ignored.
   `SSH_TIMEOUT` is the connect timeout for every host, `RUN_TIMEOUT` the ceiling per command.
 - **Host keys are enforced**: `~/.ssh/known_hosts` is read, never written. An unknown or changed
-  key fails the connection (vigia does not do `accept-new`; connect once with `ssh` to add a
+  key fails the connection (monitora does not do `accept-new`; connect once with `ssh` to add a
   host). Entries with key types x/crypto cannot read (for instance `ssh-mldsa44-ed25519`) are
   skipped; a host known *only* by such a key cannot be verified.
 - **Proxmox guests** keep the bash guard on the node: one `flock` per command on
@@ -217,9 +225,9 @@ Checks run after the built-ins, in file order.
   pings an Uptime Kuma push monitor, `down` when a notification failed. Set the monitor's
   interval above the timer's period.
 
-## API (`vigia serve`)
+## API (`monitora serve`)
 
-`vigia serve` is a read-only JSON API over what `run` stored, so other apps can ask what is
+`monitora serve` is a read-only JSON API over what `run` stored, so other apps can ask what is
 wrong in the fleet. It follows the family's API standard (open/gcn/goweb,
 `docs/api-standard.md`) like cve-watch, atualiza and updates. **The contract is
 [`openapi.yaml`](openapi.yaml)** (OpenAPI 3.1), also served at `GET /api/v1/openapi.json`; a test
@@ -237,26 +245,26 @@ fails when a route and the document differ ([decision 0003](docs/decisions/0003-
 Every route needs a token. One token per consumer, named after it:
 
 ```sh
-vigia token add cve-watch --days 365 --dir DIR   # prints it once: put it straight in the vault
-vigia token list --dir DIR
-vigia token revoke <id> --dir DIR
-curl -sS -H "Authorization: Bearer $VIGIA_API_TOKEN" http://vigia-api:8080/api/v1/problems
+monitora token add cve-watch --days 365 --dir DIR   # prints it once: put it straight in the vault
+monitora token list --dir DIR
+monitora token revoke <id> --dir DIR
+curl -sS -H "Authorization: Bearer $VIGIA_API_TOKEN" http://monitora-api:8080/api/v1/problems
 ```
 
 `serve` never takes the lock, measures or sends, and needs no `watch.env`. Without the panel
 it holds no secret and only reads (a SQLite file per request; one read-only pool on
 PostgreSQL). The image
-(`registry.gutocarvalho.net/images/vigia:X.Y.Z-BUILD`) runs only `serve`:
+(`registry.gutocarvalho.net/images/monitora:X.Y.Z-BUILD`) runs only `serve`:
 
 ```sh
-# the database in its own directory (VIGIA_DB=$HOME/vigia/db/state.db in watch.env), so the
+# the database in its own directory (VIGIA_DB=$HOME/monitora/db/state.db in watch.env), so the
 # container gets it read-write (SQLite's WAL needs the -shm file) and nothing else of DIR
-docker run -d --name vigia-api --restart unless-stopped --read-only --cap-drop ALL \
+docker run -d --name monitora-api --restart unless-stopped --read-only --cap-drop ALL \
   --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
-  -v "$HOME/vigia/db:/data/db" -v "$HOME/vigia/vigia.yaml:/data/vigia.yaml:ro" \
+  -v "$HOME/monitora/db:/data/db" -v "$HOME/monitora/vigia.yaml:/data/vigia.yaml:ro" \
   -e VIGIA_DB=/data/db/state.db -e VIGIA_TOKENS=/data/db/tokens.json \
-  --network apps -p 127.0.0.1:8096:8080 registry.gutocarvalho.net/images/vigia:X.Y.Z-BUILD
-docker exec vigia-api /vigia token add cve-watch
+  --network apps -p 127.0.0.1:8096:8080 registry.gutocarvalho.net/images/monitora:X.Y.Z-BUILD
+docker exec monitora-api /monitora token add cve-watch
 ```
 
 (With the older files, mount `hosts.list` and `checks.toml` read-only instead of `vigia.yaml`.)
@@ -264,9 +272,9 @@ For the panel add its variables (secrets from a file only root reads) and keep t
 the writable mount:
 
 ```sh
-  --env-file "$HOME/vigia/panel.env" \      # VIGIA_BASE_URL, VIGIA_AUTH, VIGIA_SECRET, VIGIA_AUTH_KEY...
+  --env-file "$HOME/monitora/panel.env" \      # VIGIA_BASE_URL, VIGIA_AUTH, VIGIA_SECRET, VIGIA_AUTH_KEY...
   -e VIGIA_USERS_FILE=/data/db/users.json \
-docker exec -i vigia-api /vigia user add ana editor --password-stdin < pw.txt
+docker exec -i monitora-api /monitora user add ana editor --password-stdin < pw.txt
 ```
 
 Plain HTTP on a private network: other apps reach it by container name; anything that crosses
@@ -283,7 +291,7 @@ Sign-in is goweb's, with the family's variables (`VIGIA_AUTH=local`, `VIGIA_SECR
 `VIGIA_AUTH_KEY`, 32+ characters each; `VIGIA_AUTH=oidc` or `mastodon` work too):
 
 ```sh
-vigia user add ana editor --dir DIR     # viewer reads; editor acks and asks for runs; admin manages accounts
+monitora user add ana editor --dir DIR     # viewer reads; editor acks and asks for runs; admin manages accounts
 ```
 
 Editors ack a problem (mode and how long), remove a database ack and press **Run now**. What
@@ -296,14 +304,14 @@ Editors ack a problem (mode and how long), remove a database ack and press **Run
 | `POST /api/v1/runs` | `runs:write` | ask for a run now (one waits at most; 429 within 5 minutes of a requested run) |
 
 ```sh
-vigia token add claude --scope acks:write --scope runs:write --dir DIR
+monitora token add claude --scope acks:write --scope runs:write --dir DIR
 ```
 
 "Run now" is a request in the database; the runner host answers it with a second timer:
 
 ```sh
-* * * * *    vigia run --if-requested --dir DIR    # silent unless a run was asked for
-*/20 * * * * vigia run --dir DIR
+* * * * *    monitora run --if-requested --dir DIR    # silent unless a run was asked for
+*/20 * * * * monitora run --dir DIR
 ```
 
 A requested run ignores the quiet window; the regular timer keeps it. With PostgreSQL both
@@ -330,7 +338,7 @@ The settings below marked in [`vigia.yaml.example`](vigia.yaml.example) may also
 | `SSH_TIMEOUT` / `RUN_TIMEOUT` | `10` / `90` | connect timeout / per-command ceiling (s) |
 | `PVE_PROBE_TIMEOUT` / `PVE_EXEC_TIMEOUT` / `PVE_LOCK_WAIT` | `5` / `60` / `20` | Proxmox guard (s) |
 | `VIGIA_LANG` | `en` | `en` or `pt`, for alerts, report and log |
-| `WATCH_LABEL` | `vigia` | name in the digest header |
+| `WATCH_LABEL` | `monitora` | name in the digest header |
 | `VIGIA_PARALLEL` | `8` | hosts measured at once |
 | `VIGIA_GC_RUNS` | `72` | forget keys not seen for N runs (`0` = never) |
 | `VIGIA_KUMA_PUSH_URL` | — | heartbeat after each run |
@@ -340,7 +348,7 @@ The settings below marked in [`vigia.yaml.example`](vigia.yaml.example) may also
 | `VIGIA_BASE_URL` | empty | the panel's public URL; empty = no panel and no writes |
 | `VIGIA_AUTH` | `mastodon` | the panel's sign-in: `local`, `oidc` or `mastodon` (goweb's variables: `VIGIA_INSTANCE`, `VIGIA_OIDC_ISSUER`, `VIGIA_CLIENT_ID`, `VIGIA_CLIENT_SECRET`, `VIGIA_ROLES`) |
 | `VIGIA_SECRET`, `VIGIA_AUTH_KEY` | — | 32+ characters each: cookies, and (local) TOTP secrets. Secrets |
-| `VIGIA_USERS_FILE` | `DIR/users.json` | local accounts (`vigia user`) |
+| `VIGIA_USERS_FILE` | `DIR/users.json` | local accounts (`monitora user`) |
 | `VIGIA_TOTP_LEVEL` | `admin` | local: TOTP required from this level up (`viewer`, `editor`, `admin`, `off`) |
 | `VIGIA_SESSION_TTL` | `4h` | how long a sign-in lasts |
 | `VIGIA_TRUSTED_PROXIES` | empty | whose `X-Forwarded-For` to believe: the address the edge connects from, as the container sees it. Used by the sign-in and by the API's failure limit (without it every caller behind the proxy shares one address) |
@@ -354,23 +362,23 @@ The settings below marked in [`vigia.yaml.example`](vigia.yaml.example) may also
 ### Docker image
 
 Public: pulling needs no account. The image is
-[`registry.gutocarvalho.net/images/vigia`](https://gitlab.gutocarvalho.net/images/vigia/container_registry).
+[`registry.gutocarvalho.net/images/monitora`](https://gitlab.gutocarvalho.net/images/monitora/container_registry).
 Each build is tagged `X.Y.Z-BUILD` (immutable: pin this one), `X.Y.Z` and `latest`; the
 versions are in the [CHANGELOG](CHANGELOG.md).
 
 ```sh
-docker pull registry.gutocarvalho.net/images/vigia:latest
+docker pull registry.gutocarvalho.net/images/monitora:latest
 ```
 
 ```sh
 # on the runner (outside the infrastructure it watches)
-install -m 0755 vigia-X.Y.Z-BUILD-linux-amd64 ~/bin/vigia     # the CI artifact
-mkdir -p ~/vigia && cd ~/vigia
+install -m 0755 monitora-X.Y.Z-BUILD-linux-amd64 ~/bin/monitora     # the CI artifact
+mkdir -p ~/monitora && cd ~/monitora
 cp watch.env.example watch.env && chmod 600 watch.env         # channels
 cp hosts.list.example hosts.list                              # inventory
 cp checks.toml.example checks.toml                            # optional
-vigia config --dir ~/vigia && vigia report --dir ~/vigia
-crontab -e   # */20 * * * * $HOME/bin/vigia run --dir $HOME/vigia >/dev/null 2>&1
+monitora config --dir ~/monitora && monitora report --dir ~/monitora
+crontab -e   # */20 * * * * $HOME/bin/monitora run --dir $HOME/monitora >/dev/null 2>&1
 ```
 
 The log goes to `DIR/watch.log`.
@@ -382,10 +390,10 @@ Same directory, same files. Never run both in notifying mode.
 ```sh
 cd ~/watch                                      # the bash version's directory
 cp checks.toml.example checks.toml              # declare what checks.d/4x-*.sh did
-vigia config --dir .                            # every file reads cleanly
-vigia import --dir .                            # state/ and acks/ → state.db (they stay as they were)
-vigia run --dir . --dry-run                     # against a copy, to see the digest
-crontab -e                                      # swap watch.sh for: vigia run --dir ...
+monitora config --dir .                            # every file reads cleanly
+monitora import --dir .                            # state/ and acks/ → state.db (they stay as they were)
+monitora run --dir . --dry-run                     # against a copy, to see the digest
+crontab -e                                      # swap watch.sh for: monitora run --dir ...
 ```
 
 To keep the old texts, set `VIGIA_LANG=pt` and `WATCH_LABEL=<old name>` in `watch.env`.
@@ -394,10 +402,10 @@ To keep the old texts, set `VIGIA_LANG=pt` and `WATCH_LABEL=<old name>` in `watc
 an empty database, then, with the timer off:
 
 ```sh
-cp state.db /tmp/state-before.db && vigia report --dir . > /tmp/before.txt
-# watch.env wins over the environment: set VIGIA_DB=postgres://vigia:...@127.0.0.1:5432/vigia there
-vigia import-sqlite --dir . /tmp/state-before.db
-vigia report --dir . | diff /tmp/before.txt -     # the same table
+cp state.db /tmp/state-before.db && monitora report --dir . > /tmp/before.txt
+# watch.env wins over the environment: set VIGIA_DB=postgres://monitora:...@127.0.0.1:5432/monitora there
+monitora import-sqlite --dir . /tmp/state-before.db
+monitora report --dir . | diff /tmp/before.txt -     # the same table
 ```
 
 If the database stops answering, `run` sends "state database unreachable" (every 6 hours while
@@ -407,7 +415,7 @@ it lasts, then a recovery) and the heartbeat goes down: watch the watcher with
 ## Architecture
 
 **Why it exists.** A small fleet needs to hear about a full disk or a dead service before its
-users do, without running a metrics stack to get there. vigia keeps no time series: it measures,
+users do, without running a metrics stack to get there. monitora keeps no time series: it measures,
 compares with the last state, and speaks only on a change.
 
 **How a run works.**

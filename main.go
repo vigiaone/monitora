@@ -1,4 +1,4 @@
-// Command vigia is a minimalist fleet watcher: it sweeps an inventory of hosts (local, SSH,
+// Command monitora is a minimalist fleet watcher: it sweeps an inventory of hosts (local, SSH,
 // Proxmox LXC/VM guests), keeps a state machine per host+check+subject and only nudges you
 // (Mastodon DM, Mattermost, ntfy) when something crosses a threshold, reminds you while it
 // lasts and tells you when it is back.
@@ -21,18 +21,18 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/alert"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/inventory"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/remote"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/sweep"
-	"gitlab.gutocarvalho.net/open/gcn/vigia/internal/vfile"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/alert"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/remote"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/sweep"
+	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/vfile"
 )
 
-const usage = `usage: vigia <command> [--dir DIR] [options]
+const usage = `usage: monitora <command> [--dir DIR] [options]
 
   run [--dry-run] [--claude-fmt]   one sweep: state machine + notifications
                                    (--dry-run: prints the digest instead of sending)
@@ -67,7 +67,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	cmd, args := args[0], args[1:]
 	if cmd == "version" || cmd == "--version" {
-		fmt.Fprintln(stdout, "vigia", version)
+		fmt.Fprintln(stdout, "monitora", version)
 		return 0
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
@@ -112,11 +112,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	} else if cmd == "run" && !*dry {
 		vf.Keep() // the whole config passed: this file is the one to fall back on
 	}
-	// watch.sh kept its acks next to itself; vigia uses DIR. Refuse a DIR without an
+	// watch.sh kept its acks next to itself; monitora uses DIR. Refuse a DIR without an
 	// inventory, so an ack typed in the wrong directory never lands in a state.db the timer
 	// does not read.
 	if _, err := os.Stat(cfg.Hosts); vf == nil && err != nil && cmd != "version" { // #nosec G703 -- the operator's own inventory path
-		fmt.Fprintf(stderr, "%s not found: run in vigia's directory or pass --dir (or set VIGIA_DIR)\n", cfg.Hosts)
+		fmt.Fprintf(stderr, "%s not found: run in monitora's directory or pass --dir (or set VIGIA_DIR)\n", cfg.Hosts)
 		return 2
 	}
 	switch cmd {
@@ -420,7 +420,7 @@ func (a *app) sweep(report, dry, claude bool) int {
 	return code
 }
 
-// recordRun writes what this run did for the API's health (`vigia serve`). A failure is only
+// recordRun writes what this run did for the API's health (`monitora serve`). A failure is only
 // logged: it must never fail the run.
 // channels says where a run notifies, for the panel: on or off and the server only.
 func (a *app) channels() []state.Channel {
@@ -497,7 +497,7 @@ func (a *app) recordRun(lr state.LastRun, start time.Time) {
 }
 
 func (a *app) send(ctx context.Context, evs []alert.Event) error {
-	notify.UserAgent = "vigia/" + version
+	notify.UserAgent = "monitora/" + version
 	var push alert.Pusher
 	if a.cfg.NtfyTopic != "" {
 		push = alert.NewNtfy(a.cfg.NtfyURL, a.cfg.NtfyTopic, a.cfg.NtfyToken)
@@ -514,7 +514,7 @@ func (a *app) heartbeat(status, msg string, start time.Time) {
 	if a.cfg.KumaPushURL == "" {
 		return
 	}
-	notify.UserAgent = "vigia/" + version
+	notify.UserAgent = "monitora/" + version
 	if err := alert.KumaPush(context.Background(), a.cfg.KumaPushURL, status, msg, time.Since(start)); err != nil {
 		a.log("%v", err)
 	}
@@ -664,7 +664,7 @@ func (a *app) importBash(stateDir, ackDir string) int {
 // 0004), under the run lock, so a timer run cannot write to either side meanwhile.
 func (a *app) importSQLite(args []string) int {
 	if len(args) != 1 {
-		fmt.Fprintln(a.stderr, "usage: vigia import-sqlite <state.db>")
+		fmt.Fprintln(a.stderr, "usage: monitora import-sqlite <state.db>")
 		return 2
 	}
 	if !state.IsDSN(a.cfg.DB) {
@@ -712,7 +712,7 @@ func (a *app) importSQLite(args []string) int {
 // remove the moved variables from watch.env.
 func (a *app) configImport() int {
 	if f := a.file.Load(); f != nil {
-		fmt.Fprintf(a.stderr, "%s already exists: vigia reads it, not the old files\n", f.Path)
+		fmt.Fprintf(a.stderr, "%s already exists: monitora reads it, not the old files\n", f.Path)
 		return 2
 	}
 	o := vfile.Old{EnvFile: map[string]string{}, Profiles: map[string]map[string]string{}, Local: inventory.ShortHostname()}

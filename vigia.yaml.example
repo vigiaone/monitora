@@ -1,11 +1,11 @@
 # vigia.yaml — settings, thresholds, profiles, hosts, checks and permanent acks in one file
 # (decision 0005). Copy to vigia.yaml (gitignored: it names your hosts). Secrets, file paths,
 # VIGIA_DB and VIGIA_LISTEN stay in watch.env. An unknown key is refused.
-# `vigia config import` prints this file from watch.env, hosts.list, profiles.d/ and checks.toml.
+# `monitora config import` prints this file from watch.env, hosts.list, profiles.d/ and checks.toml.
 
 settings:
   lang: en            # en | pt
-  label: vigia        # name in the digest header and ntfy titles
+  label: monitora        # name in the digest header and ntfy titles
   parallel: 8         # hosts measured at once
   gc_runs: 72         # forget keys not seen for N runs (0 = never)
   late_minutes: 45    # serve's health degrades when the last run is older

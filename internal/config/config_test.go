@@ -72,7 +72,7 @@ func TestLoadPrecedenceAndProfiles(t *testing.T) {
 	if _, err := c.Profile("bad"); err == nil {
 		t.Error("a profile may only set thresholds")
 	}
-	if c.Lang != "en" || c.Label != "vigia" || c.Hosts != filepath.Join(dir, "hosts.list") {
+	if c.Lang != "en" || c.Label != "monitora" || c.Hosts != filepath.Join(dir, "hosts.list") {
 		t.Errorf("defaults: %q %q %q", c.Lang, c.Label, c.Hosts)
 	}
 }

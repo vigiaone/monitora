@@ -32,7 +32,7 @@ const maxOutput = 4 << 20
 // too, so a PVE node used as ProxyJump and as a check target is dialled once.
 //
 // Host keys are always verified against known_hosts, read-only: an unknown or changed key
-// is a connection error (unlike `StrictHostKeyChecking accept-new`, vigia never learns a key;
+// is a connection error (unlike `StrictHostKeyChecking accept-new`, monitora never learns a key;
 // connect once with ssh to add a new host).
 type Pool struct {
 	Config         *SSHConfig
@@ -67,7 +67,7 @@ func (p *Pool) callback() (ssh.HostKeyCallback, error) {
 			}
 		}
 		if len(files) == 0 {
-			p.hkErr = errors.New("no known_hosts file: vigia only connects to known hosts")
+			p.hkErr = errors.New("no known_hosts file: monitora only connects to known hosts")
 			return
 		}
 		p.hostKey, p.Skipped, p.hkErr = loadKnownHosts(files)
@@ -276,7 +276,7 @@ func loadSigners(files []string) []ssh.Signer {
 			continue
 		}
 		s, err := ssh.ParsePrivateKey(b)
-		if err != nil { // encrypted or unknown: ssh would ask; vigia runs unattended
+		if err != nil { // encrypted or unknown: ssh would ask; monitora runs unattended
 			continue
 		}
 		out = append(out, s)
@@ -372,7 +372,7 @@ func loadKnownHosts(files []string) (ssh.HostKeyCallback, int, error) {
 			keep.WriteString(t + "\n")
 		}
 	}
-	tmp, err := os.CreateTemp("", "vigia-known-hosts-*")
+	tmp, err := os.CreateTemp("", "monitora-known-hosts-*")
 	if err != nil {
 		return nil, 0, err
 	}

@@ -1,4 +1,4 @@
-// Package i18n holds every text vigia prints or sends, in English and Portuguese. The
+// Package i18n holds every text monitora prints or sends, in English and Portuguese. The
 // Portuguese texts are byte-for-byte the ones the bash version (bolha-watch) sent, so a
 // switch with VIGIA_LANG=pt changes nothing for the people reading the alerts.
 package i18n
@@ -69,11 +69,11 @@ var texts = map[string][2]string{ // key: {en, pt}
 	"report.footer": {"%d lines — %s%d OK%s, %s%d ALERT%s %s(%d in ACK)%s  %s(%s)%s", "%d linhas — %s%d OK%s, %s%d ALERTA%s %s(%d em ACK)%s  %s(%s)%s"},
 	"report.sweep":  {"  sweeping [%d/%d] %s …", "  varrendo [%d/%d] %s …"},
 	// acks
-	"ack.usage":    {"usage: vigia ack <label> <check> <subject> [mute|daily|weekly|hourly|<sec>] [<Nd|Nh|Nm>]", "uso: vigia ack <label> <check> <subject> [mute|daily|weekly|hourly|<seg>] [<Nd|Nh|Nm>]"},
+	"ack.usage":    {"usage: monitora ack <label> <check> <subject> [mute|daily|weekly|hourly|<sec>] [<Nd|Nh|Nm>]", "uso: monitora ack <label> <check> <subject> [mute|daily|weekly|hourly|<seg>] [<Nd|Nh|Nm>]"},
 	"ack.badmode":  {"invalid mode: %s (use mute|daily|weekly|hourly|<seconds>)", "modo inválido: %s (use mute|daily|weekly|hourly|<segundos>)"},
 	"ack.done":     {"ack: %s %s %s  mode=%s", "ack: %s %s %s  modo=%s"},
 	"ack.until":    {"  until %s", "  até %s"},
-	"unack.usage":  {"usage: vigia unack <label> <check> <subject>", "uso: vigia unack <label> <check> <subject>"},
+	"unack.usage":  {"usage: monitora unack <label> <check> <subject>", "uso: monitora unack <label> <check> <subject>"},
 	"unack.done":   {"ack removed: %s %s %s", "ack removido: %s %s %s"},
 	"ack.fromfile": {"%s %s %s is acked in vigia.yaml: change it there", "%s %s %s tem ack no vigia.yaml: mude lá"},
 	"unack.none":   {"no ack for: %s %s %s", "sem ack pra: %s %s %s"},

@@ -1,6 +1,6 @@
-# AGENTS.md — vigia
+# AGENTS.md — monitora
 
-Notes for coding agents (and people) changing vigia. The [README](README.md) says what it checks
+Notes for coding agents (and people) changing monitora. The [README](README.md) says what it checks
 and how to deploy it; this file says how to change it without making it noisy or unsafe.
 
 ## What it is
@@ -11,7 +11,7 @@ A Go fleet watcher run from a timer (every ~20 min) on a runner host. It reads a
 `qm guest exec`), keeps a state per host+check+subject in PostgreSQL or SQLite, and notifies (Mastodon DM,
 Mattermost, ntfy) only when a state changes, plus periodic reminders.
 
-`vigia serve` (2.1) is the API under `/api/v1` (goweb's API standard): it reads the state
+`monitora serve` (2.1) is the API under `/api/v1` (goweb's API standard): it reads the state
 `run` stored and never measures or sends. With `VIGIA_BASE_URL` (2.4) it adds the panel behind
 goweb's sign-in and three writes (ack, unack, run now; decision 0006). The Bash version (`watch.sh`,
 `lib/common.sh`, `checks.d/`) stays one more release as the oracle for the state-machine test.
@@ -27,9 +27,9 @@ go test -p 1 ./...              # what CI runs
 VIGIA_BASH_COMMON=$PWD/lib/common.sh go test ./internal/sweep/   # + the live bash oracle (bash >= 4)
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
 ~/storage/bin/sec-check .       # the CI security gates, locally
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o vigia .
-vigia report --dir DIR          # read-only table: no state, no lock, no messages
-vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/state.db)
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o monitora .
+monitora report --dir DIR          # read-only table: no state, no lock, no messages
+monitora run --dry-run --dir COPY  # full run without sending (it does update COPY/state.db)
 ```
 
 ## Map
@@ -37,8 +37,8 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
 | Path | What it holds |
 |---|---|
 | `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token/user, lock, quiet window, logging, heartbeat, the last run for the API |
-| `serve.go` | `vigia serve`: the API's reads on goweb's `api.Router` behind `auth.RequireBearer`, headers, the server; `newServer` turns the panel on |
-| `panel.go`, `panel_i18n.go`, `templates/`, `assets/` | the panel: pages, language, every page text in pt and en; `assets/style.css`, `assets/fonts/` and `VISUAL.md` are open/gcn/ui's copies (never edited here), `assets/vigia.css` is ours |
+| `serve.go` | `monitora serve`: the API's reads on goweb's `api.Router` behind `auth.RequireBearer`, headers, the server; `newServer` turns the panel on |
+| `panel.go`, `panel_i18n.go`, `templates/`, `assets/` | the panel: pages, language, every page text in pt and en; `assets/style.css`, `assets/fonts/` and `VISUAL.md` are open/gcn/ui's copies (never edited here), `assets/monitora.css` is ours |
 | `actions.go`, `api_write.go` | the three writes (ack, unack, run request), shared by the panel and the API (`acks:write`, `runs:write`) |
 | `internal/relnotes` | copy of open/gcn/relnotes (its `sync.sh`, never by hand): `/release-notes` |
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
@@ -49,7 +49,7 @@ vigia run --dry-run --dir COPY  # full run without sending (it does update COPY/
 | `internal/remote` | ssh_config subset, the SSH pool (one connection per alias, known_hosts enforced), targets, the PVE guard |
 | `internal/checks` | the `Check` interface, built-ins (reach, disk+inode, mem, load), declared checks from `checks.toml` |
 | `internal/state` | the state machine (`Step`), the bash-compatible `Key`, the store (PostgreSQL or SQLite, decision 0004), acks, imports, GC |
-| `storedown.go` | alerts about vigia itself (state database down, `vigia.yaml` refused), deduplicated by marker files in DIR |
+| `storedown.go` | alerts about monitora itself (state database down, `vigia.yaml` refused), deduplicated by marker files in DIR |
 | `internal/testdb` | each test's database: SQLite, or PostgreSQL with `GOWEB_TEST_BACKEND=postgres` |
 | `internal/sweep` | parallel collection in inventory order, `Apply` (state machine over observations), the report table |
 | `internal/alert` | digest, Mastodon thread split, ntfy mapping, Kuma push, the `Sender` (channels are goweb `notify`) |
