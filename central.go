@@ -152,7 +152,9 @@ func (a *app) reportCentral(st *state.Store, measured []*checks.Host, hosts, che
 	if !c.Enabled() {
 		return
 	}
-	token, err := c.Token(centralWhere, os.Getenv)
+	// a.cfg.Get is the environment with watch.env over it: the token lives in watch.env (rule 7),
+	// which the timer does not export.
+	token, err := c.Token(centralWhere, a.cfg.Get)
 	if err != nil {
 		a.log("vigia central: %v", err)
 		return

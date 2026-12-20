@@ -3,6 +3,12 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.7.1 — 2026-12-20
+
+- Fix: the vigia token named by `vigia_central.token_env` is read from `watch.env` too, not only
+  from the process environment. The timer exports nothing, so 2.7.0 logged "variable ... is not
+  set" and never reported.
+
 ## 2.7.0 — 2026-12-19
 
 ### Added

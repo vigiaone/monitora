@@ -91,7 +91,10 @@ func TestReportCentral(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("web-1 web\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("VIGIA_CENTRAL_TOKEN", "vigia_test_secret")
+	// the token only in watch.env, as deployed (the timer exports nothing)
+	if err := os.WriteFile(filepath.Join(dir, "watch.env"), []byte("VIGIA_CENTRAL_TOKEN=vigia_test_secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := config.Load(dir, []string{"VIGIA_DB=" + testdb.Target(t, dir), "VIGIA_LOG=-",
 		"VIGIA_CENTRAL_URL=" + ts.URL, "VIGIA_CENTRAL_TOKEN_ENV=VIGIA_CENTRAL_TOKEN", "VIGIA_INSTANCE_NAME=monitora (test)"})
 	if err != nil {
