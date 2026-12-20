@@ -3,6 +3,20 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.8.2 — 2026-12-20
+
+### Security
+- **Signing out of the panel now ends the session on the server.** Before, sign-out only
+  cleared the cookie in your browser, and a copy of it kept working until it expired. The
+  ended sessions are kept in `sessions.json` beside the API's tokens file (`VIGIA_TOKENS`;
+  `VIGIA_SESSIONS_FILE` to move it), so they stay ended after a restart. In the container that
+  is `/data/db/sessions.json`, on the mount `serve` already writes.
+- **A local account's API tokens end with it.** Deleting or disabling an account, on
+  `/admin/users` or with `monitora user ...`, revokes the tokens it made on the API page, and
+  a new account under an old name starts with none.
+- goweb 0.25.0: `monitora token add` without `--days` now warns on stderr that the token never
+  ends; the token alone still goes to stdout.
+
 ## 2.8.1 — 2026-12-20
 
 ### Changed

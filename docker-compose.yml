@@ -21,6 +21,7 @@ services:
       VIGIA_DB: postgres://monitora:${MONITORA_DB_PASSWORD:?set MONITORA_DB_PASSWORD in .env}@postgres:5432/monitora?sslmode=disable
       VIGIA_TOKENS: /data/db/tokens.json        # the API's tokens
       VIGIA_USERS_FILE: /data/db/users.json     # the panel's local accounts
+      VIGIA_SESSIONS_FILE: /data/db/sessions.json   # sessions ended by sign-out (the default, beside VIGIA_TOKENS)
       # the panel (empty VIGIA_BASE_URL = API only, no panel and no writes)
       VIGIA_BASE_URL: ${VIGIA_BASE_URL:-}
       VIGIA_AUTH: ${VIGIA_AUTH:-local}
@@ -35,7 +36,7 @@ services:
       VIGIA_ROLES: ${VIGIA_ROLES:-}
       VIGIA_OIDC_ROLES_CLAIM: ${VIGIA_OIDC_ROLES_CLAIM:-}   # default: groups
     volumes:
-      - ./data/monitora:/data/db                # tokens.json and users.json (written by the CLI and /api-docs)
+      - ./data/monitora:/data/db                # tokens.json, users.json and sessions.json (written by the CLI, /api-docs and sign-out)
       - ./vigia.yaml:/data/vigia.yaml:ro        # serve re-reads it on each request
     read_only: true
     cap_drop: [ALL]

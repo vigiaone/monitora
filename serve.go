@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net/http"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -66,6 +67,11 @@ func (a *app) newServer() (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// sessions ended by sign-out (goweb 0015) live next to the API's tokens, which serve
+	// already writes: in the container DIR (/data) is read-only and the tokens' mount is not
+	if a.cfg.Get("VIGIA_SESSIONS_FILE") == "" {
+		ac.SessionsFile = sessionsFile(a.cfg.Tokens)
+	}
 	ac.App, ac.Title, ac.Family, ac.Version = "vigia", "monitora", "gcn", version
 	ac.Lang = s.language
 	ac.OnError = func(w http.ResponseWriter, r *http.Request, status int, key string) {
@@ -76,6 +82,11 @@ func (a *app) newServer() (*server, error) {
 	}
 	if s.auth, err = auth.New(ac); err != nil {
 		return nil, err
+	}
+	// /admin/users revokes the API tokens a local account made when it is disabled or
+	// deleted, and a new account under an old name starts with none (goweb 0015)
+	if l, ok := s.auth.Local(); ok {
+		l.Tokens = s.tk
 	}
 	s.tmpl = parseTemplates()
 	return s, nil
@@ -124,6 +135,11 @@ func (s *server) store() (st *state.Store, release func(), err error) {
 	cp := *s.pg // the pool is shared; the file's acks are this request's
 	cp.FileAcks = s.app.file.Load().AckMap()
 	return &cp, func() {}, nil
+}
+
+// sessionsFile is the default VIGIA_SESSIONS_FILE: sessions.json beside the tokens file.
+func sessionsFile(tokens string) string {
+	return filepath.Join(filepath.Dir(tokens), "sessions.json")
 }
 
 func (a *app) tokens() *auth.Tokens {

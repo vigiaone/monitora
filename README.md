@@ -283,6 +283,7 @@ environment.
 | `VIGIA_AUTH` | `mastodon` | the panel's sign-in: `local`, `oidc` or `mastodon` (goweb's variables: `VIGIA_INSTANCE`, `VIGIA_OIDC_ISSUER`, `VIGIA_CLIENT_ID`, `VIGIA_CLIENT_SECRET`, `VIGIA_ROLES`); compose defaults to `local` |
 | `VIGIA_SECRET`, `VIGIA_AUTH_KEY` | — | 32+ characters each: cookies, and (local) TOTP secrets. Secrets |
 | `VIGIA_USERS_FILE` | `DIR/users.json` | local accounts (`monitora user`) |
+| `VIGIA_SESSIONS_FILE` | `sessions.json` beside `VIGIA_TOKENS` | the panel's sessions ended by sign-out, so a copied cookie stays refused after a restart; must be writable by `serve` |
 | `VIGIA_TOTP_LEVEL` | `admin` | local: TOTP required from this level up (`viewer`, `editor`, `admin`, `off`) |
 | `VIGIA_SESSION_TTL` | `4h` | how long a sign-in lasts |
 | `VIGIA_TRUSTED_PROXIES` | empty | whose `X-Forwarded-For` to believe: the address the edge connects from, as the container sees it. Used by the sign-in and by the API's failure limit (without it every caller behind the proxy shares one address) |
@@ -324,7 +325,8 @@ docker exec monitora-api /monitora token add my-script
 
 (With the older files, mount `hosts.list` and `checks.toml` read-only instead of `vigia.yaml`.)
 For the panel add its variables (secrets from a file only root reads) and keep the accounts on
-the writable mount: `--env-file panel.env -e VIGIA_USERS_FILE=/data/db/users.json`. With SQLite
+the writable mount: `--env-file panel.env -e VIGIA_USERS_FILE=/data/db/users.json` (the sessions
+ended by sign-out go beside `VIGIA_TOKENS`, here `/data/db/sessions.json`). With SQLite
 a "Run now" from the panel needs the database file read-write in the container.
 
 **Kubernetes.** Run the image as a Deployment with one replica: `vigia.yaml` in a ConfigMap
