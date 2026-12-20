@@ -145,9 +145,10 @@ func TestPanelNeedsSignIn(t *testing.T) {
 // headers and nothing inline; a viewer sees no forms and cannot post.
 func TestPanelPages(t *testing.T) {
 	w := newPanelWorld(t, "viewer")
-	inline := regexp.MustCompile(`(?i)<script|style=|\son[a-z]+=`)
+	inline := regexp.MustCompile(`(?i)<script>|<script\s+[^>]*>[^<]|style=|\son[a-z]+=`)
+	scriptTag := regexp.MustCompile(`(?i)<script\b[^>]*>`)
 	for _, lang := range []string{"pt", "en"} {
-		for _, p := range []string{"/", "/hosts", "/states", "/states?host=web&state=ALERTING", "/acks", "/checks", "/config", "/release-notes", "/nope"} {
+		for _, p := range []string{"/", "/hosts", "/states", "/states?host=web&state=ALERTING", "/acks", "/checks", "/config", "/release-notes", "/api-docs", "/nope"} {
 			res, body := w.get(t, w.user, p+map[bool]string{true: "&", false: "?"}[strings.Contains(p, "?")]+"lang="+lang)
 			want := 200
 			if p == "/nope" {
@@ -161,6 +162,11 @@ func TestPanelPages(t *testing.T) {
 			}
 			if inline.MatchString(body) {
 				t.Errorf("%s has something inline", p)
+			}
+			for _, tag := range scriptTag.FindAllString(body, -1) { // only the app's own files
+				if tag != `<script src="/api-docs.js">` {
+					t.Errorf("%s loads %s", p, tag)
+				}
 			}
 			if !strings.Contains(body, `<html lang="`+lang+`" data-family="gcn">`) || !strings.Contains(body, "monitora "+version) {
 				t.Errorf("%s %s: not the family's page", lang, p)

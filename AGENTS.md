@@ -88,7 +88,8 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
     defangs "@" and escapes Mattermost markup; URLs shown in messages go through `RedactURL`.
     Keep those three where they are (`TestNoMentionInjection`, `TestControlCharsStripped`,
     `TestHTTPSecretsStayOut`).
-11. **serve reads, and writes only three things** (decision 0006). Reads use the read-only
+11. **serve reads, and writes only three things** (decision 0006), plus people's own read
+    tokens on `/api-docs` (decision 0007: goweb `apidocs`, `pageAPIDocs` in `panel.go`). Reads use the read-only
     store (per request on SQLite, one read-only pool on PostgreSQL) and never delete an expired
     ack (`Active`, never `ActiveAck`). The only writes are `actions.go`'s: ack a key the state
     has, remove a database ack, store a run request; the panel and the API call the same

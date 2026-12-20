@@ -3,6 +3,15 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.8.0 — 2026-12-20
+
+### Added
+- **API in the panel's menu.** The page documents every route (how to call, the scope each
+  needs, scopes and errors, examples you copy, parameters), the same page as the other apps of
+  the family, for everyone. Signed in, you make your own read token there (1, 7 or 30 days,
+  shown once), see when each was last used and revoke it. Write scopes stay on the command
+  line (decision 0007).
+
 ## 2.7.1 — 2026-12-20
 
 - Fix: the vigia token named by `vigia_central.token_env` is read from `watch.env` too, not only

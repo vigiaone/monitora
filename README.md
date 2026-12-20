@@ -331,6 +331,9 @@ Editors ack a problem (mode and how long), remove a database ack and press **Run
 monitora token add claude --scope acks:write --scope runs:write --dir DIR
 ```
 
+With the panel on, **API** in its menu (`/api-docs`) documents every route and, signed in,
+makes your own read token (1, 7 or 30 days, shown once; listed and revoked there; decision 0007).
+
 "Run now" is a request in the database; the runner host answers it with a second timer:
 
 ```sh

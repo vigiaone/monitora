@@ -5,6 +5,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -38,8 +39,9 @@ var releases = relnotes.MustParse(changelog)
 
 const langCookie = "vigia_lang"
 
-// panelCSP: the panel's own files only; no inline script, style or handler.
-const panelCSP = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+// panelCSP: the panel's own files only; no inline script, style or handler. script-src 'self'
+// is for one file, goweb's /api-docs.js (the API page's copy buttons, decision 0007).
+const panelCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 var tz = func() *time.Location {
 	if l, err := time.LoadLocation("America/Sao_Paulo"); err == nil {
@@ -71,7 +73,8 @@ var panelFuncs = template.FuncMap{
 }
 
 func parseTemplates() *template.Template {
-	return template.Must(template.New("").Funcs(panelFuncs).ParseFS(templateFS, "templates/*.html"))
+	t := template.Must(template.New("").Funcs(panelFuncs).Funcs(apidocs.Funcs).ParseFS(templateFS, "templates/*.html"))
+	return template.Must(t.Parse(apidocs.Template)) // the API page (goweb apidocs)
 }
 
 // page is what every template gets.
@@ -182,6 +185,9 @@ func (s *server) panelRoutes(mux *http.ServeMux) {
 		_, _ = w.Write([]byte("User-agent: *\nDisallow: /\n"))
 	})
 	mux.HandleFunc("GET /release-notes", s.pageNotes)
+	mux.HandleFunc("GET /api-docs", s.pageAPIDocs)
+	mux.Handle("POST /api-docs", s.auth.CSRF(http.HandlerFunc(s.pageAPIDocs)))
+	apidocs.Register(mux)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("monitora", version, releases))
 	s.auth.Register(mux)
 	view := func(h http.HandlerFunc) http.Handler {
@@ -565,6 +571,27 @@ func dbKind(target string) string {
 		return "PostgreSQL"
 	}
 	return "SQLite"
+}
+
+// pageAPIDocs is the API page (goweb apidocs; decision 0007): the documentation for everyone
+// and, signed in at viewer or more, the person's own read tokens in the tokens file. Write
+// scopes (acks:write, runs:write) stay on the command line.
+func (s *server) pageAPIDocs(w http.ResponseWriter, r *http.Request) {
+	p := s.newPage(w, r)
+	T, base := p.T, strings.TrimRight(s.app.cfg.Get("VIGIA_BASE_URL"), "/")
+	o := apidocs.Options{App: "monitora", Kicker: "gutocarvalho.net · monitora", BaseURL: base, Lang: p.Lang, Lede: T["api_lede"], Rule: T["api_rule"],
+		Scopes: []apidocs.Def{{Name: "read", What: T["api_scope_read"]}, {Name: scopeAcks, What: T["api_scope_acks"]}, {Name: scopeRuns, What: T["api_scope_runs"]}},
+		Examples: []apidocs.Example{
+			{Title: T["api_ex_states"], Code: "TOKEN=vigia_…   # " + T["api_from_vault"] + "\nAPI=" + base + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" $API/states"},
+			{Title: T["api_ex_health"], Code: "curl -s -H \"Authorization: Bearer $TOKEN\" $API/health"}}}
+	ap, err := apidocs.New(w, r, s.auth, &auth.WebTokens{Tokens: s.tk}, openapiDoc, o)
+	if err != nil {
+		s.app.log("panel api docs: %v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "")
+		return
+	}
+	p.Data = &ap
+	s.render(w, "apidocs.html", p)
 }
 
 func (s *server) pageNotes(w http.ResponseWriter, r *http.Request) {
