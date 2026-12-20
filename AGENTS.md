@@ -44,6 +44,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 | `internal/relnotes` | copy of open/gcn/relnotes (its `sync.sh`, never by hand): `/release-notes` |
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `Dockerfile` | the image, `serve` only (`run` needs the operator's ssh keys and stays on the host) |
+| `docker-compose.yml`, `.env.example`, `contrib/initdb/` | the install the README walks through: `serve` + PostgreSQL (database and role made on first boot); `run` stays in the host's crontab |
 | `internal/config` | defaults < env < `watch.env` < `vigia.yaml` < profile; `watch.env` and profiles parsed without a shell |
 | `internal/vfile` | `vigia.yaml` (decision 0005): keys → variables, validation, the last good copy, `config import` (`convert.go`) |
 | `internal/inventory` | `hosts.list` |

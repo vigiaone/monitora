@@ -1,0 +1,74 @@
+# monitora's API and panel (`monitora serve`) with its PostgreSQL, on one host. Step by step:
+# README > Install.
+#
+#   cp .env.example .env                  # passwords, the panel's address and secrets (this file reads it)
+#   cp vigia.yaml.example vigia.yaml      # your hosts and checks (serve shows them; run measures them)
+#   docker compose up -d
+#
+# `monitora run`, the part that measures and alerts, is not here: it needs your ssh keys, which
+# never go into a container. It runs from cron on this host (or another), with the same
+# vigia.yaml, and writes to this PostgreSQL through 127.0.0.1:${POSTGRES_PORT} (README > Install, step 5).
+#
+# Put the panel behind your HTTPS reverse proxy at VIGIA_BASE_URL (the sign-in cookie needs
+# HTTPS); it listens on 127.0.0.1:${MONITORA_PORT}. Postgres creates the database on first boot
+# only (an empty ./data/postgres).
+services:
+  monitora:
+    image: ${MONITORA_IMAGE:-registry.gutocarvalho.net/images/monitora:latest}   # pin X.Y.Z-BUILD in .env for production
+    # build: .              # to build from this checkout instead of pulling the image
+    restart: unless-stopped
+    environment:
+      VIGIA_DB: postgres://monitora:${MONITORA_DB_PASSWORD:?set MONITORA_DB_PASSWORD in .env}@postgres:5432/monitora?sslmode=disable
+      VIGIA_TOKENS: /data/db/tokens.json        # the API's tokens
+      VIGIA_USERS_FILE: /data/db/users.json     # the panel's local accounts
+      # the panel (empty VIGIA_BASE_URL = API only, no panel and no writes)
+      VIGIA_BASE_URL: ${VIGIA_BASE_URL:-}
+      VIGIA_AUTH: ${VIGIA_AUTH:-local}
+      VIGIA_SECRET: ${VIGIA_SECRET:-}
+      VIGIA_AUTH_KEY: ${VIGIA_AUTH_KEY:-}
+      VIGIA_TOTP_LEVEL: ${VIGIA_TOTP_LEVEL:-admin}
+      VIGIA_TRUSTED_PROXIES: ${VIGIA_TRUSTED_PROXIES:-}
+      # VIGIA_AUTH=oidc only
+      VIGIA_OIDC_ISSUER: ${VIGIA_OIDC_ISSUER:-}
+      VIGIA_CLIENT_ID: ${VIGIA_CLIENT_ID:-}
+      VIGIA_CLIENT_SECRET: ${VIGIA_CLIENT_SECRET:-}
+      VIGIA_ROLES: ${VIGIA_ROLES:-}
+      VIGIA_OIDC_ROLES_CLAIM: ${VIGIA_OIDC_ROLES_CLAIM:-}   # default: groups
+    volumes:
+      - ./data/monitora:/data/db                # tokens.json and users.json (written by the CLI and /api-docs)
+      - ./vigia.yaml:/data/vigia.yaml:ro        # serve re-reads it on each request
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:${MONITORA_PORT:-8080}:8080"
+    depends_on:
+      monitora-data: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+
+  # gives ./data/monitora to the user the image runs as (nonroot, 65532), once per start
+  monitora-data:
+    image: busybox:1.37
+    command: ["chown", "65532:65532", "/data"]
+    volumes:
+      - ./data/monitora:/data
+    restart: "no"
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      MONITORA_DB_PASSWORD: ${MONITORA_DB_PASSWORD}   # read by contrib/initdb
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./contrib/initdb:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"       # for `monitora run` on this host
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

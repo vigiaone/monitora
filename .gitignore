@@ -34,3 +34,7 @@ vigia.yaml
 .vigia.yaml.lastgood*
 .config-refused
 .store-down
+
+# docker compose: settings and data
+.env
+/data/
