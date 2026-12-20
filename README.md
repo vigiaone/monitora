@@ -732,6 +732,9 @@ GOWEB_TEST_BACKEND=postgres GOWEB_TEST_POSTGRES='postgres://...' go test -p 1 ./
 [`AGENTS.md`](AGENTS.md) is the guide for changing monitora, by hand or with a coding agent: the
 commands, a map of the code and the rules a change must keep, with the tests that guard each one.
 
+Before opening a merge request, run `scripts/pre-pr.sh`: it runs every check of the pipeline
+locally, with only Docker and git. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+
 ## Versions
 
 `X.Y.Z-BUILD`: `X.Y.Z` in `VERSION`, `BUILD` the pipeline number. The image is

@@ -3,6 +3,9 @@
 Notes for coding agents (and people) changing monitora. The [README](README.md) says what it checks
 and how to deploy it; this file says how to change it without making it noisy or unsafe.
 
+Before a merge request, run `scripts/pre-pr.sh` (the pipeline's gates, locally, in Docker) and follow
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## What it is
 
 A Go fleet watcher run from a timer (every ~20 min) on a runner host. It reads an inventory
@@ -26,7 +29,7 @@ go vet ./...
 go test -p 1 ./...              # what CI runs
 VIGIA_BASH_COMMON=$PWD/lib/common.sh go test ./internal/sweep/   # + the live bash oracle (bash >= 4)
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
-~/storage/bin/sec-check .       # the CI security gates, locally
+scripts/pre-pr.sh           # every CI gate, locally (Docker only); --quick while iterating
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o monitora .
 monitora report --dir DIR          # read-only table: no state, no lock, no messages
 monitora run --dry-run --dir COPY  # full run without sending (it does update COPY/state.db)
