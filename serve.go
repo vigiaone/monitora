@@ -28,7 +28,8 @@ import (
 // `monitora serve` is the read-only API (goweb's api style, decision 0009 there; 0003 here),
 // so the other apps can ask what is wrong in the fleet. It reads what `run` stored: it never
 // takes the lock, writes the state, measures or sends, and it holds no secret (it needs no
-// watch.env). Every route needs a token (auth.RequireBearer). With VIGIA_BASE_URL set, serve
+// watch.env). Every route needs a token (Auth.RequireBearer with the panel, so a local
+// account's tokens end with it; auth.RequireBearer without). With VIGIA_BASE_URL set, serve
 // also has the panel and three writes (decision 0006, panel.go and actions.go).
 
 //go:embed openapi.yaml
@@ -77,13 +78,17 @@ func (a *app) newServer() (*server, error) {
 	ac.OnError = func(w http.ResponseWriter, r *http.Request, status int, key string) {
 		s.renderError(w, r, status, "auth_"+key)
 	}
-	ac.OnEvent = func(_ *http.Request, e auth.Event) {
+	ac.OnEvent = func(r *http.Request, e auth.Event) {
+		if r != nil && r.Context().Value(readRouteKey{}) != nil {
+			s.logRead(r, e) // the read routes keep the lines they had before the panel's guard
+			return
+		}
 		a.log("access: %s provider=%s account=%q level=%s detail=%q", e.Kind, e.Provider, e.Account, e.Level, e.Detail)
 	}
 	if s.auth, err = auth.New(ac); err != nil {
 		return nil, err
 	}
-	// /admin/users revokes the API tokens a local account made when it is disabled or
+	// /admin/users revokes the API tokens a local account made when it is disabled, demoted or
 	// deleted, and a new account under an old name starts with none (goweb 0015)
 	if l, ok := s.auth.Local(); ok {
 		l.Tokens = s.tk
@@ -226,18 +231,34 @@ func (s *server) handler() http.Handler {
 	})
 }
 
+// readRouteKey marks a request to a read route, so the panel's Config.OnEvent logs its
+// events as the read guard always did.
+type readRouteKey struct{}
+
+// logRead logs a read route's event: refusals only, a log line per accepted call would drown
+// the log.
+func (s *server) logRead(r *http.Request, e auth.Event) {
+	if e.Kind != "api" {
+		s.app.log("api %s %s %s", e.Kind, e.Account, r.URL.Path)
+	}
+}
+
 // routes registers the API and returns its router (the tests hold it against openapi.yaml).
 func (s *server) routes(mux *http.ServeMux) *api.Router {
-	onEvent := func(r *http.Request, e auth.Event) {
-		if e.Kind != "api" { // refusals only: a log line per accepted call would drown the log
-			s.app.log("api %s %s %s", e.Kind, e.Account, r.URL.Path)
-		}
-	}
 	guard := func(h http.Handler) http.Handler {
-		return auth.RequireBearer(s.tk, onEvent, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.refresh() // one view of vigia.yaml per request, before hosts, checks or acks are read
 			h.ServeHTTP(w, r)
-		}))
+		})
+		if s.auth == nil { // headless: no accounts, so no token has an owner to check
+			return auth.RequireBearer(s.tk, s.logRead, next)
+		}
+		// with the panel, the sign-in module's guard: a token a local account made on the web
+		// ends when that account is deleted, disabled, demoted or made again (goweb 0015)
+		bearer := s.auth.RequireBearer(s.tk, next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			bearer.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), readRouteKey{}, true)))
+		})
 	}
 	r := api.NewRouter(mux, guard)
 	r.Handle("GET /hosts", guard(http.HandlerFunc(s.apiHosts)))

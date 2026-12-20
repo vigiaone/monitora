@@ -154,7 +154,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		// deleting or disabling an account also revokes the API tokens it made on the web,
+		// deleting, disabling or demoting an account also revokes the API tokens it made on the web,
 		// and a new account under an old name starts with none (goweb 0015)
 		l.Tokens = app.tokens()
 		if err := l.CLI().Run(fs.Args(), os.Stdin, stdout); err != nil {

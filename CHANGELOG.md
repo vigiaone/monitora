@@ -3,6 +3,25 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.8.3 — 2026-12-20
+
+### Security
+goweb 0.26.0: notification webhooks no longer follow a redirect to another host; a demoted
+local account's API tokens end.
+- **The API's reads now check who made a token.** With the panel on, `GET /api/v1/...` uses
+  goweb's `Auth.RequireBearer`, so a token a local account made on the API page stops reading
+  as soon as that account is deleted, disabled, demoted below the level it had when it made
+  the token, or made again under the same name, even when nothing revoked the token. Before,
+  the read routes used a guard that could not see the accounts. An unreadable accounts file
+  answers 503. The log lines are the same. Without the panel nothing changes.
+- **Demoting a local account revokes its tokens**, on `/admin/users` or with
+  `monitora user level`, not only deleting or disabling it.
+- Mattermost, ntfy and the other HTTP channels follow a redirect only on the channel's own
+  host, and never from https to http.
+- Tokens made before this version don't record their owner's level: a demotion done before
+  the upgrade leaves them reading until they expire. Revoke them with `monitora token revoke`
+  or make them again.
+
 ## 2.8.2 — 2026-12-20
 
 ### Security

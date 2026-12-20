@@ -41,7 +41,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 |---|---|
 | `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token/user, lock, quiet window, logging, heartbeat, the last run for the API |
 | `central.go` | reporting to vigia, the central platform (goweb/report): the state after each run, queued in the database and sent by the run |
-| `serve.go` | `monitora serve`: the API's reads on goweb's `api.Router` behind `auth.RequireBearer`, headers, the server; `newServer` turns the panel on |
+| `serve.go` | `monitora serve`: the API's reads on goweb's `api.Router` behind goweb's bearer guard (`Auth.RequireBearer` with the panel, so a local account's tokens end with it; `auth.RequireBearer` without), headers, the server; `newServer` turns the panel on |
 | `panel.go`, `panel_i18n.go`, `templates/`, `assets/` | the panel: pages, language, every page text in pt and en; `assets/style.css`, `assets/fonts/` and `VISUAL.md` are open/gcn/ui's copies (never edited here), `assets/monitora.css` is ours |
 | `actions.go`, `api_write.go` | the three writes (ack, unack, run request), shared by the panel and the API (`acks:write`, `runs:write`) |
 | `internal/relnotes` | copy of open/gcn/relnotes (its `sync.sh`, never by hand): `/release-notes` |
