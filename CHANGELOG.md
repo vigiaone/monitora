@@ -3,6 +3,13 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.8.1 — 2026-12-20
+
+### Changed
+- The API page's look: the routes legend in its own card (it now explains "public" too),
+  scopes and errors in color, and the examples colored like an editor. Copy still copies the
+  plain text.
+
 ## 2.8.0 — 2026-12-20
 
 ### Added
