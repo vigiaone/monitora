@@ -138,6 +138,36 @@ docker compose exec monitora /monitora user list
 4. Check the issuer answers: `curl -s https://id.example.org/.well-known/openid-configuration`
    shows `"issuer"` equal to `VIGIA_OIDC_ISSUER`.
 
+**Local accounts and the vigia sign-in together** (`VIGIA_AUTH_CONFIG`, a YAML file; then
+leave `VIGIA_AUTH` empty). The login page offers both. People with a role in the organization
+at vigia's sign-in (Zitadel) come in with that role; a role in any other organization opens
+nothing:
+
+```yaml
+auth:
+  providers:
+    - id: local
+      type: local
+      label: Local account
+      users_file: /data/db/users.json
+      totp_level: editor
+    - id: vigia
+      type: oidc
+      label: Vigia
+      issuer: https://central.example.org
+      client_id_env: VIGIA_CENTRAL_CLIENT_ID
+      client_secret_env: VIGIA_CENTRAL_CLIENT_SECRET
+      scopes: [openid, profile, email]
+      roles_claim: "urn:zitadel:iam:org:project:<project id>:roles"
+      roles_org: "<the organization's id at Zitadel>"
+      roles: {owner: admin, admin: admin, editor: editor, viewer: viewer}
+```
+
+At Zitadel, the panel is a web application in vigia's project, with the redirect URI
+`https://monitora.example.org/auth/callback`, the post-logout URI `https://monitora.example.org/`
+and the roles asserted in the ID token. Someone who signed in to vigia moments before goes
+straight in; how long that holds is the login policy's check lifetimes at Zitadel.
+
 ### 3. Notification channels
 
 They go in `watch.env`, read only by `run` (`serve` never holds them). Turn on as many as you

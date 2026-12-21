@@ -3,6 +3,13 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 2.9.0 — 2026-12-21
+
+### Added
+- The panel can take local accounts and the vigia sign-in together (`VIGIA_AUTH_CONFIG`, see
+  the README): with goweb 0.27.1, an OIDC provider reads Zitadel's project roles from one
+  organization only (`roles_org`), so a role in another organization opens nothing.
+
 ## 2.8.3 — 2026-12-20
 
 ### Security
