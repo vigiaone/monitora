@@ -535,3 +535,84 @@ func TestBodiesAreLimited(t *testing.T) {
 		t.Errorf("POST /acks after the oversized one: %d", code)
 	}
 }
+
+// checkSecurityHeaders: what every response carries (rule 10 of the template).
+func checkSecurityHeaders(t *testing.T, what string, h http.Header) {
+	t.Helper()
+	if h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("%s: no nosniff", what)
+	}
+	csp := h.Get("Content-Security-Policy")
+	if !strings.HasPrefix(csp, "default-src 'none'") || !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "unsafe") {
+		t.Errorf("%s: weak CSP %q", what, csp)
+	}
+	if h.Get("Referrer-Policy") != "no-referrer" || h.Get("X-Frame-Options") != "DENY" {
+		t.Errorf("%s: no Referrer-Policy or frame denial", what)
+	}
+}
+
+// TestSecurityHeadersEverywhere: assets, the API (refused and answered), health, a 404, the
+// sign-in, a panel page and a panic all carry the headers, with the panel and headless.
+func TestSecurityHeadersEverywhere(t *testing.T) {
+	w := newPanelWorld(t, "viewer")
+	tok := func(tk string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+tk) }
+	}
+	do := func(c *http.Client, base, path string, opt func(*http.Request)) http.Header {
+		req, _ := http.NewRequest("GET", base+path, nil)
+		if opt != nil {
+			opt(req)
+		}
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		return res.Header
+	}
+	for _, p := range []string{"/assets/style.css", "/api/v1/hosts", "/healthz", "/nope", "/login", "/release-notes", "/api-docs", "/"} {
+		checkSecurityHeaders(t, "anon "+p, do(w.anon, w.ts.URL, p, nil))
+	}
+	checkSecurityHeaders(t, "api with token", do(w.anon, w.ts.URL, "/api/v1/hosts", tok(w.readToken)))
+	for _, p := range []string{"/", "/states", "/api-docs", "/nope"} {
+		checkSecurityHeaders(t, "signed in "+p, do(w.user, w.ts.URL, p, nil))
+	}
+	rec := httptest.NewRecorder()
+	w.s.wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") })).ServeHTTP(rec, httptest.NewRequest("GET", "/states", nil))
+	checkSecurityHeaders(t, "panic", rec.Header())
+
+	ts, _, readTok := apiWorld(t) // headless: no panel
+	for _, p := range []string{"/api/v1/hosts", "/healthz", "/nope", "/"} {
+		checkSecurityHeaders(t, "headless "+p, do(ts.Client(), ts.URL, p, nil))
+	}
+	checkSecurityHeaders(t, "headless api with token", do(ts.Client(), ts.URL, "/api/v1/hosts", tok(readTok)))
+}
+
+// TestPanicIsContained: a panic costs one request a 500 and never shows its text: the panel's
+// translated error page, the API's `internal`, the plain status headless.
+func TestPanicIsContained(t *testing.T) {
+	w := newPanelWorld(t, "viewer")
+	boom := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("secret detail") })
+	serve := func(s *server, path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", path+"?lang=en", nil)
+		s.wrap(boom).ServeHTTP(rec, req)
+		if rec.Code != 500 || strings.Contains(rec.Body.String(), "secret") {
+			t.Fatalf("%s: %d %q", path, rec.Code, rec.Body.String())
+		}
+		return rec
+	}
+	if rec := serve(w.s, "/states"); !strings.Contains(rec.Body.String(), "Internal error.") || !strings.Contains(rec.Body.String(), `data-family="gcn"`) {
+		t.Errorf("panel panic: not the translated error page: %s", rec.Body.String())
+	}
+	if rec := serve(w.s, "/api/v1/hosts"); !strings.Contains(rec.Body.String(), `"internal"`) {
+		t.Errorf("api panic: %s", rec.Body.String())
+	}
+	_, headless, _ := apiWorld(t)
+	serve(headless, "/")
+	// the server is still there for the next request
+	if res, _ := w.get(t, w.user, "/states"); res.StatusCode != 200 {
+		t.Errorf("after a panic: %d", res.StatusCode)
+	}
+}

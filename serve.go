@@ -221,6 +221,16 @@ func (s *server) handler() http.Handler {
 	if s.auth != nil {
 		s.panelRoutes(mux)
 	}
+	return s.wrap(mux)
+}
+
+// wrap puts the security headers on every response (errors, assets, sign-in, the API and a
+// panic's 500 included) and contains a panic to its own request.
+func (s *server) wrap(next http.Handler) http.Handler {
+	return s.recoverPanics(s.securityHeaders(next))
+}
+
+func (s *server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -236,17 +246,46 @@ func (s *server) handler() http.Handler {
 				h.Set("Cache-Control", "public, max-age=3600") // versioned by ?v=
 			}
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// recoverPanics turns a panic into a 500 for that request only and logs it. The visitor never
+// sees the panic text: the API answers its `internal` error, the panel its translated error
+// page, anything else the plain status.
+func (s *server) recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
-			if v := recover(); v != nil {
-				if v == http.ErrAbortHandler {
-					panic(v)
-				}
-				s.app.log("panic %s: %v", r.URL.Path, v)
+			v := recover()
+			if v == nil {
+				return
+			}
+			if v == http.ErrAbortHandler {
+				panic(v)
+			}
+			s.app.log("panic %s %s: %v", r.Method, r.URL.Path, v)
+			switch {
+			case strings.HasPrefix(r.URL.Path, "/api/"):
+				api.Error(w, http.StatusInternalServerError, api.CodeInternal, "")
+			case s.auth != nil && r.URL.Path != "/healthz":
+				s.panicPage(w, r)
+			default:
 				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			}
 		}()
-		mux.ServeHTTP(w, r)
+		next.ServeHTTP(w, r)
 	})
+}
+
+// panicPage is the panel's error page for a panic; if the page itself fails, the plain status.
+func (s *server) panicPage(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if v := recover(); v != nil {
+			s.app.log("panic page %s: %v", r.URL.Path, v)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}
+	}()
+	s.renderError(w, r, http.StatusInternalServerError, "err_internal")
 }
 
 // readRouteKey marks a request to a read route, so the panel's Config.OnEvent logs its
