@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"net"
 	"net/http"
 	"os/signal"
 	"path/filepath"
@@ -151,15 +152,31 @@ func (a *app) tokens() *auth.Tokens {
 	return &auth.Tokens{Path: a.cfg.Tokens, Prefix: "vigia"}
 }
 
+// healthURL is where the container healthcheck finds the server. It follows VIGIA_LISTEN in
+// every form: a wildcard or empty host means "this machine", a specific address (IPv6 in
+// brackets included) is probed as it is.
+func healthURL(listen string) (string, error) {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "", err
+	}
+	switch host {
+	case "", "0.0.0.0", "::":
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/healthz", nil
+}
+
 // serve runs the API until SIGTERM/SIGINT.
 func (a *app) serve(healthcheck bool) int {
 	if healthcheck { // the container's probe: distroless has no curl
-		port := a.cfg.Listen
-		if i := strings.LastIndex(port, ":"); i >= 0 {
-			port = port[i:]
+		u, err := healthURL(a.cfg.Listen)
+		if err != nil {
+			a.log("healthcheck: %v", err)
+			return 1
 		}
 		c := &http.Client{Timeout: 3 * time.Second}
-		resp, err := c.Get("http://127.0.0.1" + port + "/healthz")
+		resp, err := c.Get(u) // #nosec G107 -- local health probe, URL built from our own listen address
 		if err != nil {
 			return 1
 		}

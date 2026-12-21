@@ -275,3 +275,23 @@ func TestAPIFollowsVigiaYAML(t *testing.T) {
 		t.Errorf("config from the copy: %v", v)
 	}
 }
+
+// The container healthcheck must follow VIGIA_LISTEN, whatever form it takes.
+func TestHealthURL(t *testing.T) {
+	for listen, want := range map[string]string{
+		":8080":          "http://127.0.0.1:8080/healthz",
+		"0.0.0.0:9000":   "http://127.0.0.1:9000/healthz",
+		"[::]:9000":      "http://127.0.0.1:9000/healthz",
+		"127.0.0.1:7000": "http://127.0.0.1:7000/healthz",
+		"[::1]:7000":     "http://[::1]:7000/healthz",
+		"10.0.0.5:8080":  "http://10.0.0.5:8080/healthz",
+	} {
+		got, err := healthURL(listen)
+		if err != nil || got != want {
+			t.Errorf("healthURL(%q) = %q, %v; want %q", listen, got, err, want)
+		}
+	}
+	if _, err := healthURL("8080"); err == nil {
+		t.Error("a bare port without ':' must be rejected")
+	}
+}
