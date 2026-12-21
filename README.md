@@ -9,7 +9,7 @@ gutocarvalho.net fleet's panel is [monitora.gutocarvalho.net](https://monitora.g
 [atualiza](https://gitlab.gutocarvalho.net/open/vigia/atualiza),
 [rastreia](https://gitlab.gutocarvalho.net/open/vigia/rastreia) and
 [registra](https://gitlab.gutocarvalho.net/open/vigia/registra), and reports to
-[vigia](https://gitlab.gutocarvalho.net/open/gcn/vigia), the stack's central dashboard.
+[vigia](https://gitlab.gutocarvalho.net/open/vigia/centraliza), the stack's central dashboard.
 
 ## Contents
 
@@ -647,7 +647,7 @@ hosts goes through your edge with TLS.
 
 ## Central platform (vigia)
 
-monitora can also report to [vigia](https://gitlab.gutocarvalho.net/open/gcn/vigia), the
+monitora can also report to [vigia](https://gitlab.gutocarvalho.net/open/vigia/centraliza), the
 family's dashboard that shows each organization's apps in one place. After every run (in the
 quiet window too, with the state as stored) it sends its state: the counts (hosts, checks,
 keys, alerting, pending, acked) and each key that is not OK, with its host, check, subject,
