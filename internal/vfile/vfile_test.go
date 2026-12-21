@@ -1,7 +1,7 @@
 package vfile
 
 import (
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/inventory"
 	"os"
 	"path/filepath"
 	"strings"

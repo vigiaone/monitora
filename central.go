@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 )
 
 // Reporting to the central platform (vigia; goweb/report, its decision 0013). After each real

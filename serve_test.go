@@ -13,11 +13,11 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/testdb"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/vfile"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/testdb"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/vfile"
 )
 
 // apiWorld: a monitora directory with an inventory, a declared check carrying a secret in its

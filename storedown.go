@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/alert"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/alert"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 )
 
 // When the state database does not answer, monitora must still say so (decision 0004): the

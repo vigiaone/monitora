@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/testdb"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/testdb"
 )
 
 func TestKeyMatchesBashFileNames(t *testing.T) {

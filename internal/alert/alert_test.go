@@ -14,7 +14,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
 )
 
 var at = time.Date(2026, 12, 15, 16, 29, 16, 0, time.UTC)

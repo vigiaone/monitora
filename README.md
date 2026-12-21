@@ -101,7 +101,7 @@ crontab and writes to that PostgreSQL. Set aside half an hour.
 - **Docker** with compose on the runner host. `run` uses a linux/amd64 static binary (step 5).
 
 ```sh
-git clone https://gitlab.gutocarvalho.net/open/gcn/monitora.git && cd monitora
+git clone https://gitlab.gutocarvalho.net/open/vigia/monitora.git && cd monitora
 cp .env.example .env                              # passwords and the panel: read by docker compose
 cp vigia.yaml.example vigia.yaml                  # your hosts, checks and thresholds
 cp watch.env.example watch.env && chmod 600 watch.env   # run's secrets: database and channels

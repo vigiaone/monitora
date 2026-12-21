@@ -17,9 +17,9 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/relnotes"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/relnotes"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 )
 
 // The panel (decision 0006): the fleet as the API sees it, behind goweb's sign-in. Viewers

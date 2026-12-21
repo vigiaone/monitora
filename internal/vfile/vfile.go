@@ -22,10 +22,10 @@ import (
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 )
 
 // Name is the file's default name in monitora's directory; VIGIA_CONFIG names another.

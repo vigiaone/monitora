@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/remote"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/remote"
 )
 
 // Obs is one observation: report <check> <subject> <BAD|OK> <msg> <detail> [min_duration].

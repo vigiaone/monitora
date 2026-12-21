@@ -17,8 +17,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
 )
 
 // Spec is one [[check]] of checks.toml: a generic check (unit, port, http, dig, cert)

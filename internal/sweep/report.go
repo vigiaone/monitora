@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
 )
 
 func pad(s string, w int) string {

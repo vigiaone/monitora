@@ -6,8 +6,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/inventory"
 )
 
 // fileKeys maps each watch.env variable the file can hold to its key. Variables not listed

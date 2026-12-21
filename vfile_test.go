@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/vfile"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/vfile"
 )
 
 // loadApp builds the app the way run() does, for comparing two directories.

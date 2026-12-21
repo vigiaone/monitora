@@ -17,9 +17,9 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 )
 
 // panelWorld is apiWorld's fleet behind the panel: a TLS server, a local account at level

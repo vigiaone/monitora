@@ -21,15 +21,15 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/alert"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/config"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/i18n"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/inventory"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/remote"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/sweep"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/vfile"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/alert"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/inventory"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/remote"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/sweep"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/vfile"
 )
 
 const usage = `usage: monitora <command> [--dir DIR] [options]

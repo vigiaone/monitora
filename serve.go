@@ -20,9 +20,9 @@ import (
 	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
 
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/checks"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/state"
-	"gitlab.gutocarvalho.net/open/gcn/monitora/internal/vfile"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/vfile"
 )
 
 // `monitora serve` is the read-only API (goweb's api style, decision 0009 there; 0003 here),

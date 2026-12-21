@@ -3,6 +3,12 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+
+## 2.9.1 — 2026-12-21
+
+### Changed
+- The repository moved to `open/vigia/monitora` (the vigia family's group); the Go module path
+  follows. No change in behaviour. The old address redirects.
 ## 2.9.0 — 2026-12-21
 
 ### Added
