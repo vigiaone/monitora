@@ -4,6 +4,26 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 2.9.2 — 2026-12-21
+
+### Fixed
+- **The container healthcheck follows `VIGIA_LISTEN` in every form.** It always asked
+  127.0.0.1 on the listen port, so a listen address like `[::1]:8080` or one specific IP
+  made a healthy container show as unhealthy. Now it asks the address `serve` listens on
+  (an empty or wildcard host still means 127.0.0.1).
+- **A server error shows a proper page.** A crash inside one request answered plain text;
+  now the panel shows its translated error page and the API its usual `internal` error.
+  Neither ever shows the internal detail.
+
+### Security
+- **Limits on what a request may carry.** Request headers are capped at 16 KiB and the
+  panel's forms (ack, unack, run now, the API page's tokens) at 64 KiB. `POST /api/v1/acks`
+  still takes up to 4096 bytes, but a bigger body now answers `413 too_large` instead of a
+  confusing `400` on the cut JSON.
+
+### Changed
+- goweb 0.28.0 (the module moved to `open/base/goweb`; no change in behaviour).
+
 ## 2.9.1 — 2026-12-21
 
 ### Changed
