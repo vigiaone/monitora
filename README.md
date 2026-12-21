@@ -6,9 +6,9 @@ disk, saturated memory, high load, a dead service, an expiring certificate), as 
 a **Mattermost** message and/or an **ntfy** push. No Grafana, no Prometheus, no Alertmanager. The
 gutocarvalho.net fleet's panel is [monitora.gutocarvalho.net](https://monitora.gutocarvalho.net)
 (sign-in only). monitora is part of the **vigia** stack, next to
-[atualiza](https://gitlab.gutocarvalho.net/open/bolha/atualiza),
-[rastreia](https://gitlab.gutocarvalho.net/open/gcn/rastreia) and
-[registra](https://gitlab.gutocarvalho.net/open/bolha/registra), and reports to
+[atualiza](https://gitlab.gutocarvalho.net/open/vigia/atualiza),
+[rastreia](https://gitlab.gutocarvalho.net/open/vigia/rastreia) and
+[registra](https://gitlab.gutocarvalho.net/open/vigia/registra), and reports to
 [vigia](https://gitlab.gutocarvalho.net/open/gcn/vigia), the stack's central dashboard.
 
 ## Contents
