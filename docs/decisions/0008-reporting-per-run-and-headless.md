@@ -16,7 +16,7 @@ run's observations (`sweep.Apply`) and stops.
 
 - Reporting lives in `report.go` (renamed from `central.go`, a pure move) and stays called by
   `run` directly (`reportCentral` after a run, `reportQuiet` in the quiet window); no `init`
-  hooks for now.
+  hooks for now. *Changed in 2.9.3: it plugs in from `init` (see the update below).*
 - What monitora reports is one item, `report.MonitoraStatus` under one key: the state of the
   fleet after a run, each run replacing the one before. It is queued once per run, after the
   state is written, and the run sends the queue. Not per change transaction: a run's changes
@@ -34,3 +34,11 @@ run's observations (`sweep.Apply`) and stops.
 - Revisit when monitora gets a worker (decision 0009) or its config moves to the template's
   YAML-first shape: then reporting can plug in from `init` and headless can become the
   file's `panel: false`, with `VIGIA_BASE_URL` kept as the old way for one release.
+
+## Update (2.9.3, 2026-12-21)
+
+Reporting now plugs in from the `init` of its `report.go` files, as the template's rule 12
+says: `run` calls the hooks `quietRuns` and `runEnds` at the same two places, and the settings
+(`internal/config`, `internal/vfile`) and the queue table (`internal/state`) register the same
+way. Nothing else here changes: one item per run, queued after the state is written and sent by
+the run, and headless is still `serve` without `VIGIA_BASE_URL`.

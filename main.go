@@ -291,6 +291,16 @@ func (a *app) runner() (*remote.Runner, *remote.Pool, error) {
 	return r, pool, nil
 }
 
+// Optional parts plug in from their own file's init (report.go does), so removing a part is
+// deleting its files and the lines marked "remove this line with report.go"; nothing else
+// calls it.
+var (
+	// a run in the quiet window, once recorded
+	quietRuns []func(a *app)
+	// a real run's end, once recorded: its store, what it measured, the counts and the time
+	runEnds []func(a *app, st *state.Store, measured []*checks.Host, hosts, checksN int, at time.Time)
+)
+
 // sweep is `run` and `report`.
 func (a *app) sweep(report, dry, claude bool) int {
 	start := time.Now()
@@ -314,7 +324,9 @@ func (a *app) sweep(report, dry, claude bool) int {
 			a.log("%s", a.lang.T("log.quiet", a.cfg.QuietFrom, a.cfg.QuietTo))
 			a.heartbeat("up", "quiet window", start)
 			a.recordRun(state.LastRun{Status: "quiet"}, start)
-			a.reportQuiet()
+			for _, f := range quietRuns { // optional parts (report.go)
+				f(a)
+			}
 			return 0
 		}
 	}
@@ -420,7 +432,10 @@ func (a *app) sweep(report, dry, claude bool) int {
 			lr.Status = "notify_failed"
 		}
 		a.recordRun(lr, start)
-		a.reportCentral(st, measured, len(hosts), len(cks), time.Now())
+		at := time.Now()
+		for _, f := range runEnds { // optional parts (report.go)
+			f(a, st, measured, len(hosts), len(cks), at)
+		}
 	}
 	return code
 }

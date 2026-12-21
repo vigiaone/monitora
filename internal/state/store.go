@@ -15,7 +15,6 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/dbkit"
 	"gitlab.gutocarvalho.net/open/base/goweb/pgkit"
-	"gitlab.gutocarvalho.net/open/base/goweb/report"
 	"gitlab.gutocarvalho.net/open/base/goweb/sqlitekit"
 )
 
@@ -39,7 +38,7 @@ var schema = []string{
 		created TEXT NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
-	report.Schema, // the queue for the central platform (vigia), when reporting is on
+	// the optional parts append theirs (report.go: the queue for the central platform)
 }
 
 // pgMigrations is the same schema on PostgreSQL (decision 0004). Times stay Unix seconds
@@ -62,7 +61,7 @@ CREATE TABLE IF NOT EXISTS acks (
 	created TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-`}, report.PostgresMigrations[0]}
+`}} // the optional parts append theirs (report.go: goweb-report-1)
 
 // IsDSN tells a PostgreSQL connection string from a SQLite file path.
 func IsDSN(target string) bool {

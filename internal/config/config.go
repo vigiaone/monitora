@@ -7,7 +7,6 @@ package config
 import (
 	"bufio"
 	"fmt"
-	"gitlab.gutocarvalho.net/open/base/goweb/report"
 	"net"
 	"os"
 	"path/filepath"
@@ -74,9 +73,8 @@ type Config struct {
 	KumaPushURL      string // VIGIA_KUMA_PUSH_URL: heartbeat at the end of each run (off when empty)
 
 	// The central platform (vigia, goweb/report): after each run the state goes there too.
-	CentralURL      string // VIGIA_CENTRAL_URL (off when empty)
-	CentralTokenEnv string // VIGIA_CENTRAL_TOKEN_ENV: the name of the variable with the token (VIGIA_CENTRAL_*)
-	Instance        string // VIGIA_INSTANCE_NAME: how the platform names this installation (default: the host name)
+	// CentralURL, CentralTokenEnv and Instance, in report.go.
+	Reporting // remove this line with report.go
 
 	Listen   string // VIGIA_LISTEN: serve's address (default :8080)
 	Tokens   string // VIGIA_TOKENS or <dir>/tokens.json: the API's tokens
@@ -95,10 +93,9 @@ func overlayProfiles(ov *Overlay) map[string]map[string]string {
 	return ov.Profiles
 }
 
-// Central is the platform's settings (zero: reporting off).
-func (c *Config) Central() report.Settings {
-	return report.Settings{URL: c.CentralURL, TokenEnv: c.CentralTokenEnv}
-}
+// loads are the optional parts' settings (report.go: VIGIA_CENTRAL_*), read through get after
+// the others are checked; an error joins the others'.
+var loads []func(c *Config, get func(k, def string) string) error
 
 // Get returns a setting as read (env + watch.env + vigia.yaml), or "".
 func (c *Config) Get(k string) string { return c.vars[k] }
@@ -145,33 +142,30 @@ func LoadWith(dir string, environ []string, ov *Overlay) (*Config, error) {
 		return def
 	}
 	c := &Config{
-		Dir:             dir,
-		yamlProfiles:    overlayProfiles(ov),
-		vars:            vars,
-		Hosts:           get("WATCH_HOSTS", filepath.Join(dir, "hosts.list")),
-		Profiles:        filepath.Join(dir, "profiles.d"),
-		Checks:          get("VIGIA_CHECKS", filepath.Join(dir, "checks.toml")),
-		DB:              get("VIGIA_DB", filepath.Join(dir, "state.db")),
-		LogFile:         get("VIGIA_LOG", filepath.Join(dir, "watch.log")),
-		Lang:            get("VIGIA_LANG", "en"),
-		Label:           get("WATCH_LABEL", "monitora"),
-		QuietFrom:       get("QUIET_START", ""),
-		QuietTo:         get("QUIET_END", ""),
-		SSHConfig:       get("VIGIA_SSH_CONFIG", filepath.Join(home, ".ssh", "config")),
-		KnownHosts:      strings.Fields(get("VIGIA_KNOWN_HOSTS", filepath.Join(home, ".ssh", "known_hosts"))),
-		MastodonURL:     get("MASTODON_URL", ""),
-		MastodonTarget:  get("MASTODON_TARGET", ""),
-		MastodonToken:   get("MASTODON_TOKEN", ""),
-		MattermostHook:  get("MATTERMOST_WEBHOOK", ""),
-		NtfyURL:         get("NTFY_URL", ""),
-		NtfyTopic:       get("NTFY_TOPIC", ""),
-		NtfyToken:       get("NTFY_TOKEN", ""),
-		KumaPushURL:     get("VIGIA_KUMA_PUSH_URL", ""),
-		CentralURL:      strings.TrimSpace(get("VIGIA_CENTRAL_URL", "")),
-		CentralTokenEnv: strings.TrimSpace(get("VIGIA_CENTRAL_TOKEN_ENV", "")),
-		Instance:        get("VIGIA_INSTANCE_NAME", ""),
-		Listen:          get("VIGIA_LISTEN", ":8080"),
-		Tokens:          get("VIGIA_TOKENS", filepath.Join(dir, "tokens.json")),
+		Dir:            dir,
+		yamlProfiles:   overlayProfiles(ov),
+		vars:           vars,
+		Hosts:          get("WATCH_HOSTS", filepath.Join(dir, "hosts.list")),
+		Profiles:       filepath.Join(dir, "profiles.d"),
+		Checks:         get("VIGIA_CHECKS", filepath.Join(dir, "checks.toml")),
+		DB:             get("VIGIA_DB", filepath.Join(dir, "state.db")),
+		LogFile:        get("VIGIA_LOG", filepath.Join(dir, "watch.log")),
+		Lang:           get("VIGIA_LANG", "en"),
+		Label:          get("WATCH_LABEL", "monitora"),
+		QuietFrom:      get("QUIET_START", ""),
+		QuietTo:        get("QUIET_END", ""),
+		SSHConfig:      get("VIGIA_SSH_CONFIG", filepath.Join(home, ".ssh", "config")),
+		KnownHosts:     strings.Fields(get("VIGIA_KNOWN_HOSTS", filepath.Join(home, ".ssh", "known_hosts"))),
+		MastodonURL:    get("MASTODON_URL", ""),
+		MastodonTarget: get("MASTODON_TARGET", ""),
+		MastodonToken:  get("MASTODON_TOKEN", ""),
+		MattermostHook: get("MATTERMOST_WEBHOOK", ""),
+		NtfyURL:        get("NTFY_URL", ""),
+		NtfyTopic:      get("NTFY_TOPIC", ""),
+		NtfyToken:      get("NTFY_TOKEN", ""),
+		KumaPushURL:    get("VIGIA_KUMA_PUSH_URL", ""),
+		Listen:         get("VIGIA_LISTEN", ":8080"),
+		Tokens:         get("VIGIA_TOKENS", filepath.Join(dir, "tokens.json")),
 	}
 	var errs []string
 	intVar := func(k, def string, min int) int {
@@ -221,8 +215,10 @@ func LoadWith(dir string, environ []string, ov *Overlay) (*Config, error) {
 	if c.MattermostHook != "" && !strings.HasPrefix(c.MattermostHook, "https://") {
 		errs = append(errs, "MATTERMOST_WEBHOOK must be https://")
 	}
-	if err := c.Central().Check("VIGIA_CENTRAL"); err != nil {
-		errs = append(errs, err.Error())
+	for _, load := range loads {
+		if err := load(c, get); err != nil {
+			errs = append(errs, err.Error())
+		}
 	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("config: %s", strings.Join(errs, "; "))

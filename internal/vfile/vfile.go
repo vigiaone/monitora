@@ -84,13 +84,14 @@ type Settings struct {
 	Mastodon *struct {
 		MaxChars *string `yaml:"max_chars,omitempty"` // MASTODON_MAX_CHARS
 	} `yaml:"mastodon,omitempty"`
-	// The central platform, as the family's other apps: the token only by variable name.
-	VigiaCentral *struct {
-		URL      *string `yaml:"url,omitempty"`       // VIGIA_CENTRAL_URL
-		TokenEnv *string `yaml:"token_env,omitempty"` // VIGIA_CENTRAL_TOKEN_ENV
-	} `yaml:"vigia_central,omitempty"`
-	Instance *string `yaml:"instance,omitempty"` // VIGIA_INSTANCE_NAME
+	// The central platform, as the family's other apps: vigia_central and instance, in
+	// report.go.
+	ReportSettings `yaml:",inline"` // remove this line with report.go
 }
+
+// settingVars are the optional parts' settings (report.go: vigia_central, instance), as
+// variables, after the others.
+var settingVars []func(s Settings, set func(k string, v *string))
 
 func (s Settings) vars() map[string]string {
 	out := map[string]string{}
@@ -118,11 +119,9 @@ func (s Settings) vars() map[string]string {
 	if m := s.Mastodon; m != nil {
 		set("MASTODON_MAX_CHARS", m.MaxChars)
 	}
-	if v := s.VigiaCentral; v != nil {
-		set("VIGIA_CENTRAL_URL", v.URL)
-		set("VIGIA_CENTRAL_TOKEN_ENV", v.TokenEnv)
+	for _, f := range settingVars {
+		f(s, set)
 	}
-	set("VIGIA_INSTANCE_NAME", s.Instance)
 	return out
 }
 

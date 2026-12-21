@@ -4,6 +4,17 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 2.9.3 — 2026-12-21
+
+### Changed
+- Reporting to vigia plugs in from the `init` of its `report.go` files, as the go-app-template's
+  rule 12 says (decision 0008 updated): `report.go` through `run`'s hooks, the settings in
+  `internal/config/report.go` and `internal/vfile/report.go`, the queue table in
+  `internal/state/report.go`. Deleting the four files, `report_test.go` and the two marked
+  lines leaves an app that vets, builds and runs without goweb/report
+  (`TestBuildsWithoutReport`). What is queued and sent, when, the settings and their errors are
+  unchanged.
+
 ## 2.9.2 — 2026-12-21
 
 ### Fixed

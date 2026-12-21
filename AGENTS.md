@@ -40,8 +40,8 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 
 | Path | What it holds |
 |---|---|
-| `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token/user, lock, quiet window, logging, heartbeat, the last run for the API |
-| `report.go` | reporting to vigia, the central platform (goweb/report): the state after each run, queued once per run in the database and sent by the run (decision 0008) |
+| `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token/user, lock, quiet window, logging, heartbeat, the last run for the API; the optional parts' hooks (`quietRuns`, `runEnds`) |
+| `report.go` | reporting to vigia, the central platform (goweb/report): the state after each run, queued once per run in the database and sent by the run (decision 0008), plugged in from its `init` (rule 17); its settings are `internal/config/report.go` and `internal/vfile/report.go`, its queue table `internal/state/report.go` |
 | `serve.go` | `monitora serve`: the API's reads on goweb's `api.Router` behind goweb's bearer guard (`Auth.RequireBearer` with the panel, so a local account's tokens end with it; `auth.RequireBearer` without), headers, the server; `newServer` turns the panel on |
 | `panel.go`, `panel_i18n.go`, `templates/`, `assets/` | the panel: pages, language, every page text in pt and en; `assets/style.css`, `assets/fonts/` and `VISUAL.md` are open/base/ui's copies (never edited here), `assets/monitora.css` is ours |
 | `actions.go`, `api_write.go` | the three writes (ack, unack, run request), shared by the panel and the API (`acks:write`, `runs:write`) |
@@ -49,12 +49,12 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `Dockerfile` | the image, `serve` only (`run` needs the operator's ssh keys and stays on the host) |
 | `docker-compose.yml`, `.env.example`, `contrib/initdb/` | the install the README walks through: `serve` + PostgreSQL (database and role made on first boot); `run` stays in the host's crontab |
-| `internal/config` | defaults < env < `watch.env` < `vigia.yaml` < profile; `watch.env` and profiles parsed without a shell |
-| `internal/vfile` | `vigia.yaml` (decision 0005): keys → variables, validation, the last good copy, `config import` (`convert.go`) |
+| `internal/config` | defaults < env < `watch.env` < `vigia.yaml` < profile; `watch.env` and profiles parsed without a shell; `report.go`: the `VIGIA_CENTRAL_*` and `VIGIA_INSTANCE_NAME` settings (`Reporting`, `Central`, through `loads`) |
+| `internal/vfile` | `vigia.yaml` (decision 0005): keys → variables, validation, the last good copy, `config import` (`convert.go`); `report.go`: `settings.vigia_central` and `settings.instance` (`ReportSettings`, through `settingVars`) |
 | `internal/inventory` | `hosts.list` |
 | `internal/remote` | ssh_config subset, the SSH pool (one connection per alias, known_hosts enforced), targets, the PVE guard |
 | `internal/checks` | the `Check` interface, built-ins (reach, disk+inode, mem, load), declared checks from `checks.toml` |
-| `internal/state` | the state machine (`Step`), the bash-compatible `Key`, the store (PostgreSQL or SQLite, decision 0004), acks, imports, GC |
+| `internal/state` | the state machine (`Step`), the bash-compatible `Key`, the store (PostgreSQL or SQLite, decision 0004), acks, imports, GC; `report.go`: the report queue's table, appended to `schema` and `pgMigrations` |
 | `storedown.go` | alerts about monitora itself (state database down, `vigia.yaml` refused), deduplicated by marker files in DIR |
 | `internal/testdb` | each test's database: SQLite, or PostgreSQL with `GOWEB_TEST_BACKEND=postgres` |
 | `internal/sweep` | parallel collection in inventory order, `Apply` (state machine over observations), the report table |
@@ -117,6 +117,16 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
     for every text (`TestPanelTextsInBothLanguages`), nothing inline, strict CSP
     (`TestPanelPages`), what the file holds shown locked.
 16. Code, comments, commits and the README in English.
+17. **Reporting to vigia stays in the `report.go` files** (the go-app-template's rule 12;
+    decision 0008): `report.go`, `internal/config/report.go`, `internal/state/report.go` and
+    `internal/vfile/report.go`, each plugged in from its `init` through the hooks in
+    `main.go` (`quietRuns`, `runEnds`), `internal/config` (`loads`), `internal/state` (`schema`,
+    `pgMigrations`) and `internal/vfile` (`settingVars`); nothing else calls them. Off without
+    `VIGIA_CENTRAL_URL`; reporting never fails a run. **To remove it**: delete those four files
+    and `report_test.go` (not `internal/sweep/report.go`, the terminal table), the lines marked
+    `remove this line with report.go` (`TestBuildsWithoutReport` does exactly that, then vets,
+    builds and runs the app without goweb/report) and the commented keys in
+    `vigia.yaml.example` and `watch.env.example`.
 
 ## Releasing
 

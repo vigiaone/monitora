@@ -19,12 +19,25 @@ import (
 // before) in its own database and sends the queue. monitora runs from a timer, not as a
 // daemon, so each run sends what is queued; what the platform did not take waits for the next
 // run. A run in the quiet window measures nothing but still sends the stored state (without
-// messages), so the platform hears from monitora every run, day and night. Settings: VIGIA_CENTRAL_URL and VIGIA_CENTRAL_TOKEN_ENV (the name of the variable with
-// the token), in watch.env or as vigia_central in vigia.yaml. Reporting never fails a run:
+// messages), so the platform hears from monitora every run, day and night. Settings:
+// VIGIA_CENTRAL_URL and VIGIA_CENTRAL_TOKEN_ENV (the name of the variable with the token), in
+// watch.env or as vigia_central in vigia.yaml. Reporting never fails a run:
 // errors are logged.
 //
 // What goes: the counts, and for each key that is not OK its host, check, subject, state,
 // since, ack mode and the short message. Never the detail (command output, HTTP bodies).
+//
+// It plugs in through init below (the hooks above sweep in main.go); nothing else calls it.
+// Its settings are internal/config/report.go and internal/vfile/report.go, its queue table
+// internal/state/report.go, each plugged in the same way. To remove reporting: delete those
+// four report.go files (not internal/sweep's) and report_test.go, the lines marked "remove this
+// line with report.go" (TestBuildsWithoutReport does exactly that) and the commented keys in
+// vigia.yaml.example and watch.env.example.
+
+func init() {
+	quietRuns = append(quietRuns, (*app).reportQuiet)
+	runEnds = append(runEnds, (*app).reportCentral)
+}
 
 const centralWhere = "VIGIA_CENTRAL"
 
