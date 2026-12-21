@@ -7,7 +7,7 @@ package config
 import (
 	"bufio"
 	"fmt"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
+	"gitlab.gutocarvalho.net/open/base/goweb/report"
 	"net"
 	"os"
 	"path/filepath"

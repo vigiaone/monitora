@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
+	"gitlab.gutocarvalho.net/open/base/goweb/api"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"

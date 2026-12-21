@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/notify"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/notify"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/alert"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"

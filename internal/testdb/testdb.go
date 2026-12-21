@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit/pgtest"
+	"gitlab.gutocarvalho.net/open/base/goweb/pgkit/pgtest"
 )
 
 // Postgres reports whether the tests run on PostgreSQL.

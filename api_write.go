@@ -6,8 +6,8 @@ import (
 	"io"
 	"net/http"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/api"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/api"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 )
 
 // The API's writes (decision 0006): the same functions as the panel, behind scoped tokens

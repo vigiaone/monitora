@@ -5,7 +5,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
+	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/relnotes"
@@ -24,7 +24,7 @@ import (
 
 // The panel (decision 0006): the fleet as the API sees it, behind goweb's sign-in. Viewers
 // read; editors ack, unack and ask for a run now (CSRF on every POST). It shows what the file
-// holds as locked. The look is open/gcn/ui (VISUAL.md), in pt and en.
+// holds as locked. The look is open/base/ui (VISUAL.md), in pt and en.
 
 //go:embed templates/*.html
 var templateFS embed.FS

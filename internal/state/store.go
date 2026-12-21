@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"strings"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/dbkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/report"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
+	"gitlab.gutocarvalho.net/open/base/goweb/dbkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/pgkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/report"
+	"gitlab.gutocarvalho.net/open/base/goweb/sqlitekit"
 )
 
 // Schema: the key is the bash file name (see Key); label/check/subject are filled when the

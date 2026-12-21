@@ -13,7 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 )
 
 // TestLogoutEndsTheSession: after sign-out a copy of the session cookie no longer opens the
