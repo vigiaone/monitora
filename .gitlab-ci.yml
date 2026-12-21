@@ -5,7 +5,7 @@
 # with tags X.Y.Z-BUILD (immutable, pin this one), X.Y.Z and latest. The bash version keeps its
 # syntax check until it is removed.
 include:
-  - project: 'open/gcn/ci-templates'
+  - project: 'open/base/ci-templates'
     file: '/security.yml'
     ref: main
 stages: [security, test, build]
