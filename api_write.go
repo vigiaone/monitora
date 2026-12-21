@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
@@ -17,6 +16,17 @@ const (
 	scopeAcks = "acks:write"
 	scopeRuns = "runs:write"
 )
+
+// maxAPIBody caps a write's JSON body: an ack is a key, a mode and a duration.
+const maxAPIBody = 4096
+
+// codeTooLarge is the error code of a 413: the body passed maxAPIBody.
+const codeTooLarge = "too_large"
+
+func tooLarge(err error) bool {
+	var mb *http.MaxBytesError
+	return errors.As(err, &mb)
+}
 
 func tokenName(r *http.Request) string {
 	if t, ok := auth.TokenFrom(r); ok {
@@ -47,9 +57,13 @@ func (s *server) apiAckCreate(w http.ResponseWriter, r *http.Request) {
 		Mode string `json:"mode"`
 		For  string `json:"for"`
 	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, 4096))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAPIBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil {
+		if tooLarge(err) {
+			api.Error(w, http.StatusRequestEntityTooLarge, codeTooLarge, "the body is limited to 4096 bytes")
+			return
+		}
 		api.Error(w, http.StatusBadRequest, api.CodeInvalid, "a JSON object with key, mode and for")
 		return
 	}

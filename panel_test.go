@@ -512,3 +512,26 @@ func TestChannelsShownWithoutSecrets(t *testing.T) {
 		}
 	}
 }
+
+// TestBodiesAreLimited: a panel form over maxForm changes nothing, and an API write over
+// maxAPIBody is a 413 in the API's shape (rule 14 of the template).
+func TestBodiesAreLimited(t *testing.T) {
+	w := newPanelWorld(t, "editor")
+	w.user.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	key := state.Key("web", "disk", "/")
+	w.form(t, "/", "/ack", url.Values{"key": {key}, "mode": {"mute"}, "next": {"/"}, "pad": {strings.Repeat("x", maxForm)}})
+	if a, _ := w.store(t).Ack(key); a != nil {
+		t.Fatal("an oversized form was acted on")
+	}
+	tok, _, err := w.s.tk.CreateScoped("bot-acks", "test", 0, []string{scopeAcks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	big := `{"key":"` + key + `","for":"` + strings.Repeat("x", maxAPIBody) + `"}`
+	if code := apiCall(t, w.ts.Client(), "POST", w.ts.URL+"/api/v1/acks", tok, big); code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized POST /acks: %d, want 413", code)
+	}
+	if code := apiCall(t, w.ts.Client(), "POST", w.ts.URL+"/api/v1/acks", tok, `{"key":"`+key+`"}`); code != 201 {
+		t.Errorf("POST /acks after the oversized one: %d", code)
+	}
+}

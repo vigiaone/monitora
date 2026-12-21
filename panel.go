@@ -186,7 +186,7 @@ func (s *server) panelRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /release-notes", s.pageNotes)
 	mux.HandleFunc("GET /api-docs", s.pageAPIDocs)
-	mux.Handle("POST /api-docs", s.auth.CSRF(http.HandlerFunc(s.pageAPIDocs)))
+	mux.Handle("POST /api-docs", limitBody(s.auth.CSRF(http.HandlerFunc(s.pageAPIDocs))))
 	apidocs.Register(mux)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("monitora", version, releases))
 	s.auth.Register(mux)
@@ -197,10 +197,10 @@ func (s *server) panelRoutes(mux *http.ServeMux) {
 		}))
 	}
 	edit := func(h http.HandlerFunc) http.Handler {
-		return s.auth.Require(auth.Editor, s.auth.CSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return s.auth.Require(auth.Editor, limitBody(s.auth.CSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.refresh()
 			h(w, r)
-		})))
+		}))))
 	}
 	mux.Handle("GET /{$}", view(s.pageOverview))
 	mux.Handle("GET /hosts", view(s.pageHosts))
@@ -213,6 +213,17 @@ func (s *server) panelRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /run", edit(s.postRun))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusNotFound, "err_notfound")
+	})
+}
+
+// maxForm caps a panel form's body: a key, a mode, a duration, a token's name; nothing here
+// takes uploads. Outside CSRF, so the check itself reads a limited body.
+const maxForm = 64 << 10
+
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+		next.ServeHTTP(w, r)
 	})
 }
 

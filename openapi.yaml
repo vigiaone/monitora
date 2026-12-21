@@ -203,6 +203,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/ReadOnly"}
+        "413": {$ref: "#/components/responses/TooLarge"}
   /api/v1/acks/{key}:
     delete:
       tags: [write]
@@ -344,6 +345,11 @@ components:
           schema: {$ref: "#/components/schemas/Problem"}
     ReadOnly:
       description: The ack is in vigia.yaml and changes only there (`read_only`).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    TooLarge:
+      description: The body is over 4096 bytes (`too_large`).
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Problem"}
