@@ -18,8 +18,9 @@ Mattermost, ntfy) only when a state changes, plus periodic reminders.
 `run` stored and never measures or sends. With `VIGIA_BASE_URL` (2.4) it adds the panel behind
 goweb's sign-in and three writes (ack, unack, run now; decision 0006). The Bash version (`watch.sh`,
 `lib/common.sh`, `checks.d/`) stays one more release as the oracle for the state-machine test.
-Still not built: a `worker` on goweb `jobs` (`sweep.Collect` and `sweep.Apply` are the seams it
-will call).
+Still not built, on purpose: a `worker` on goweb `jobs` (decision 0009: `run` needs the
+operator's ssh keys, so it stays a host timer; `sweep.Collect` and `sweep.Apply` are the seams
+it will call).
 
 ## Commands
 
@@ -40,7 +41,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 | Path | What it holds |
 |---|---|
 | `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token/user, lock, quiet window, logging, heartbeat, the last run for the API |
-| `central.go` | reporting to vigia, the central platform (goweb/report): the state after each run, queued in the database and sent by the run |
+| `report.go` | reporting to vigia, the central platform (goweb/report): the state after each run, queued once per run in the database and sent by the run (decision 0008) |
 | `serve.go` | `monitora serve`: the API's reads on goweb's `api.Router` behind goweb's bearer guard (`Auth.RequireBearer` with the panel, so a local account's tokens end with it; `auth.RequireBearer` without), headers, the server; `newServer` turns the panel on |
 | `panel.go`, `panel_i18n.go`, `templates/`, `assets/` | the panel: pages, language, every page text in pt and en; `assets/style.css`, `assets/fonts/` and `VISUAL.md` are open/base/ui's copies (never edited here), `assets/monitora.css` is ours |
 | `actions.go`, `api_write.go` | the three writes (ack, unack, run request), shared by the panel and the API (`acks:write`, `runs:write`) |
@@ -127,7 +128,7 @@ or `checks.toml` format = major. Every version needs its `## X.Y.Z — YYYY-MM-D
 ## Security checks
 
 CI runs the shared security stage from `open/base/ci-templates` (betterleaks, govulncheck and trivy
-block; gosec, semgrep, yamllint, shellcheck and poutine inform), then vet, gofmt, the tests and
+block; gosec, semgrep, hadolint, yamllint, shellcheck and poutine inform), then vet, gofmt, the tests and
 govulncheck. For a gosec false positive use a narrow `#nosec G### -- reason`. Commands sent to
 hosts are built only from validated config (`checks.toml` values are checked against narrow
 patterns before they reach a shell).
