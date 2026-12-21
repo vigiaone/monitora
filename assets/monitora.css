@@ -1,4 +1,4 @@
-/* monitora: the panel's own rules, on the tokens of style.css (open/gcn/ui). */
+/* monitora: the panel's own rules, on the tokens of style.css (open/base/ui). */
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
 .card.table{padding:0;overflow-x:auto}
 .card.table table{min-width:640px}

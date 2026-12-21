@@ -42,7 +42,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 | `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token/user, lock, quiet window, logging, heartbeat, the last run for the API |
 | `central.go` | reporting to vigia, the central platform (goweb/report): the state after each run, queued in the database and sent by the run |
 | `serve.go` | `monitora serve`: the API's reads on goweb's `api.Router` behind goweb's bearer guard (`Auth.RequireBearer` with the panel, so a local account's tokens end with it; `auth.RequireBearer` without), headers, the server; `newServer` turns the panel on |
-| `panel.go`, `panel_i18n.go`, `templates/`, `assets/` | the panel: pages, language, every page text in pt and en; `assets/style.css`, `assets/fonts/` and `VISUAL.md` are open/gcn/ui's copies (never edited here), `assets/monitora.css` is ours |
+| `panel.go`, `panel_i18n.go`, `templates/`, `assets/` | the panel: pages, language, every page text in pt and en; `assets/style.css`, `assets/fonts/` and `VISUAL.md` are open/base/ui's copies (never edited here), `assets/monitora.css` is ours |
 | `actions.go`, `api_write.go` | the three writes (ack, unack, run request), shared by the panel and the API (`acks:write`, `runs:write`) |
 | `internal/relnotes` | copy of open/gcn/relnotes (its `sync.sh`, never by hand): `/release-notes` |
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
@@ -112,7 +112,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 14. **The file wins and is read-only** (decision 0005): its acks are never deleted by a
     recovery, `unack` or the API (`TestRunFromYAML`); `config import` never renames a label
     (`TestConfigImportReadsTheSame`).
-15. **The panel is the family's look** (VISUAL.md, open/gcn/ui's `check.sh` passes): pt and en
+15. **The panel is the family's look** (VISUAL.md, open/base/ui's `check.sh` passes): pt and en
     for every text (`TestPanelTextsInBothLanguages`), nothing inline, strict CSP
     (`TestPanelPages`), what the file holds shown locked.
 16. Code, comments, commits and the README in English.
@@ -126,7 +126,7 @@ or `checks.toml` format = major. Every version needs its `## X.Y.Z — YYYY-MM-D
 
 ## Security checks
 
-CI runs the shared security stage from `open/gcn/ci-templates` (betterleaks, govulncheck and trivy
+CI runs the shared security stage from `open/base/ci-templates` (betterleaks, govulncheck and trivy
 block; gosec, semgrep, yamllint, shellcheck and poutine inform), then vet, gofmt, the tests and
 govulncheck. For a gosec false positive use a narrow `#nosec G### -- reason`. Commands sent to
 hosts are built only from validated config (`checks.toml` values are checked against narrow

@@ -625,7 +625,7 @@ Checks run after the built-ins, in file order.
 ## The panel
 
 With `VIGIA_BASE_URL` set, `serve` also has a panel ([decision 0006](docs/decisions/0006-panel-and-writes.md)),
-in pt and en, in the look of the family (open/gcn/ui): the overview (tiles, the last run, the
+in pt and en, in the look of the family (open/base/ui): the overview (tiles, the last run, the
 problems), hosts, states with filters, acks, checks, where the configuration comes from and,
 read only, where runs notify (each `run` records its channels on or off and their server, never a
 token, a webhook path or a topic: `serve` has no `watch.env` to read them from). Sign-in is
@@ -748,7 +748,7 @@ same (`oracle.golden`; CI also runs bash live). Digest and ntfy texts, the repor
 Proxmox guard command, the SSH client (against an in-process server, ProxyJump included), the API
 against its contract and the panel's sign-in and CSP have tests too.
 
-CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)): the shared security stage from `open/gcn/ci-templates`
+CI ([`.gitlab-ci.yml`](.gitlab-ci.yml)): the shared security stage from `open/base/ci-templates`
 (betterleaks, govulncheck and trivy block; the rest informs), then vet, gofmt, the tests and
 govulncheck.
 
