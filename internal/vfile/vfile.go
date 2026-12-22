@@ -240,7 +240,7 @@ func Path(dir string, environ []string) string {
 			p = v
 		}
 	}
-	if vars, err := config.ParseEnvFile(filepath.Join(dir, "watch.env")); err == nil && vars["VIGIA_CONFIG"] != "" {
+	if vars, err := config.ParseEnvFile(filepath.Join(dir, config.EnvFile)); err == nil && vars["VIGIA_CONFIG"] != "" {
 		p = vars["VIGIA_CONFIG"]
 	}
 	if p == "" {

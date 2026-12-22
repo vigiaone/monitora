@@ -58,6 +58,9 @@ hold only secrets and where things are (VIGIA_DB, VIGIA_CONFIG, VIGIA_DIR, VIGIA
 VIGIA_LISTEN): a former setting there refuses the start and names its key.
 `
 
+// lockName is the single-instance lock in DIR (the bash version's file).
+const lockName = ".lock"
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -262,7 +265,7 @@ func (a *app) localAccounts() (*auth.Local, error) {
 	if a.cfg.Get("VIGIA_AUTH_CONFIG") == "" {
 		return nil, errors.New("no local accounts: set panel.base_url and panel.sign_in.providers_file in vigia.yaml, with a provider of type local")
 	}
-	ac, err := auth.FromEnv("VIGIA", a.cfg.Get, a.cfg.Dir)
+	ac, err := auth.FromEnv(envPrefix, a.cfg.Get, a.cfg.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +325,7 @@ var (
 func (a *app) sweep(report, dry, claude bool) int {
 	start := time.Now()
 	if !report {
-		release, ok, err := lock(filepath.Join(a.cfg.Dir, ".lock"))
+		release, ok, err := lock(filepath.Join(a.cfg.Dir, lockName))
 		if err != nil {
 			a.log("lock: %v", err)
 			return 1
@@ -712,7 +715,7 @@ func (a *app) importSQLite(args []string) int {
 		fmt.Fprintln(a.stderr, err)
 		return 1
 	}
-	release, ok, err := lock(filepath.Join(a.cfg.Dir, ".lock"))
+	release, ok, err := lock(filepath.Join(a.cfg.Dir, lockName))
 	if err != nil {
 		fmt.Fprintln(a.stderr, "lock:", err)
 		return 1

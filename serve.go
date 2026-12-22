@@ -65,7 +65,7 @@ func (a *app) newServer() (*server, error) {
 	if a.cfg.Get("VIGIA_BASE_URL") == "" {
 		return s, nil
 	}
-	ac, err := auth.FromEnv("VIGIA", a.cfg.Get, a.cfg.Dir)
+	ac, err := auth.FromEnv(envPrefix, a.cfg.Get, a.cfg.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +147,10 @@ func (s *server) store() (st *state.Store, release func(), err error) {
 func sessionsFile(tokens string) string {
 	return filepath.Join(filepath.Dir(tokens), "sessions.json")
 }
+
+// envPrefix starts monitora's own variables (goweb's auth reads <envPrefix>_SECRET,
+// <envPrefix>_AUTH_KEY...). The identity it does not touch is pinned by TestProductionIdentity.
+const envPrefix = "VIGIA"
 
 func (a *app) tokens() *auth.Tokens {
 	return &auth.Tokens{Path: a.cfg.Tokens, Prefix: "vigia"}

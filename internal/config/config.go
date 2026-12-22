@@ -19,6 +19,9 @@ import (
 	"time"
 )
 
+// EnvFile is the secrets file in monitora's directory (it wins over the environment).
+const EnvFile = "watch.env"
+
 // Tunables are the per-host thresholds a profile may change. Raw keeps the text as written
 // (the alert messages print it verbatim, as bash did).
 type Tunables struct {
@@ -191,14 +194,14 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 			vars[k], from[k] = v, "the environment"
 		}
 	}
-	envFile := filepath.Join(dir, "watch.env")
+	envFile := filepath.Join(dir, EnvFile)
 	if _, err := os.Stat(envFile); err == nil && dir != "" { // dir "": validate values only
 		fileVars, err := ParseEnvFile(envFile)
 		if err != nil && !lenient {
 			return nil, err
 		}
 		for k, v := range fileVars {
-			vars[k], from[k] = v, "watch.env"
+			vars[k], from[k] = v, EnvFile
 		}
 	}
 	var stale []string
