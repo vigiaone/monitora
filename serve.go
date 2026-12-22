@@ -25,7 +25,7 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"

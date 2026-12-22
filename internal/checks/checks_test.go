@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"

@@ -23,7 +23,7 @@ import (
 	"strings"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
