@@ -75,25 +75,14 @@ outside view (HTTP, TCP and ping from another network), the public status page, 
 of jobs (and of monitora's own runs), the availability history and the SLA. Not measured yet:
 swap, temperature, disk SMART, conntrack, clock (NTP) and a pending reboot.
 
-### Adding a built-in check
+### Adding a check
 
-A built-in check is one file in `internal/checks` plus its test (decision 0011); nothing else
-is edited. `internal/checks/files.go` is the example to copy:
-
-1. A type with `Name()` and `Run(ctx, h)`: return at once when `h.Skip` is set, run one
-   command through `h.T.Run`, call `h.Warn` when it fails, and `h.Report(Obs{...})` the result
-   (BAD or OK). It only measures: holds, reminders and acks are the state machine's.
-2. An `init` that calls `Register(Info{...})` with its run `Order`, `What` and `Alert` in en
-   and pt (`{VAR}` shows a threshold's value), the `Thresholds` it reads, the ones it brings
-   (`Declare`: variable, `monitora.yaml` key under `thresholds:`, default, kind) and its message
-   `Texts` in en and pt.
-3. A `_test.go` that runs `<Type>{}.Run` against the fake target.
-
-`TestRegisteredContract` holds every check to that (unique name, both languages, thresholds
-known, a test of its own). The new threshold is a key of `thresholds:` and of `profiles:` at
-once, the overview's box and the checks page show the check, and the next build runs it on
-every host. It is Go, so "it counts" means a new build and deploy; checks loaded at run time
-(scripts, plugins) stay out on purpose: what runs on the hosts is reviewed code.
+A site's service, port, URL, DNS answer or certificate is a line in `monitora.yaml`'s
+`checks:` ([Declared checks](#declared-checks)), with no build. Something new on every host is
+a built-in check: one file in `internal/checks` that registers itself, and its test (decision
+0011). [docs/adding-a-check.md](docs/adding-a-check.md) walks through the three ways, with a
+complete built-in example (a swap check) and what a new declared type (a process, a container)
+touches.
 
 ## Anti-noise
 

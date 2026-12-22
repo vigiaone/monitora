@@ -143,7 +143,8 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 18. **A built-in check is one file** (decision 0011): its `init` calls `checks.Register` with
     what it measures, when it alerts, its thresholds and texts (en and pt), and a `_test.go`
     runs it (`TestRegisteredContract`). Don't add a check anywhere else, and keep a new one's
-    default quiet on a healthy fleet: every host gets it on the next deploy.
+    default quiet on a healthy fleet: every host gets it on the next deploy. [docs/adding-a-check.md](docs/adding-a-check.md) has a complete example
+    and the three ways (declared, built-in, a new declared type).
 
 ## Releasing
 
