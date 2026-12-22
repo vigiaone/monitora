@@ -72,6 +72,9 @@ url = "https://user:pass@site.example/health?token=SECRET"
 	st.Close()
 	a := &app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}
 	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	// a request with a token records its last use in the background: wait for that write
+	// before TempDir removes the directory (registered first, so it runs after the server closes)
+	t.Cleanup(s.tk.Wait)
 	ts := httptest.NewServer(s.handler())
 	t.Cleanup(ts.Close)
 	tok, _, err := s.tk.Create("cve-watch", "test", 0)
@@ -209,6 +212,9 @@ func TestAPIBeforeFirstRun(t *testing.T) {
 	}
 	a := &app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}
 	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	// a request with a token records its last use in the background: wait for that write
+	// before TempDir removes the directory (registered first, so it runs after the server closes)
+	t.Cleanup(s.tk.Wait)
 	ts := httptest.NewServer(s.handler())
 	defer ts.Close()
 	tok, _, _ := s.tk.Create("x", "test", 0)
