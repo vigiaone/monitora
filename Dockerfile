@@ -1,7 +1,7 @@
 # The image runs only `monitora serve`: the API and, with panel.base_url, the panel. `monitora run` stays on the host: it needs
 # the operator's ssh keys and agent, which never go into a container.
 # --- build -------------------------------------------------------------------
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.* VERSION ./
 RUN go mod download

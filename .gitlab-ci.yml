@@ -16,7 +16,7 @@ stages: [security, test, build]
 
 test:
   stage: test
-  image: golang:1.26-alpine
+  image: golang:1.27-alpine
   # the store's tests run on SQLite and again on PostgreSQL (decision 0004)
   services:
     - name: postgres:17-alpine
@@ -48,7 +48,7 @@ syntax:
 
 build:
   stage: build
-  image: golang:1.26-alpine
+  image: golang:1.27-alpine
   variables:
     CGO_ENABLED: "0"
     GOOS: linux
