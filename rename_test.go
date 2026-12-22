@@ -37,6 +37,12 @@ func TestThreeXLayoutRefused(t *testing.T) {
 	if out, code := cli(t, dir, "config"); code != 2 || !strings.Contains(out, "conf/vigia.yaml is: vigia.yaml is no longer read since 4.0: move it to "+filepath.Join(dir, "config", "monitora.yaml")) {
 		t.Errorf("conf/vigia.yaml: %d %q", code, out)
 	}
+	_ = os.MkdirAll(filepath.Join(dir, "config"), 0o700) // `mv conf config` without the rename
+	_ = os.Link(filepath.Join(dir, "conf", "vigia.yaml"), filepath.Join(dir, "config", "vigia.yaml"))
+	if out, code := cli(t, dir, "config"); code != 2 || !strings.Contains(out, "config/vigia.yaml is: vigia.yaml is no longer read since 4.0: move it to") {
+		t.Errorf("config/vigia.yaml: %d %q", code, out)
+	}
+	_ = os.Remove(filepath.Join(dir, "config", "vigia.yaml"))
 	_ = os.WriteFile(filepath.Join(dir, "worker.env"), []byte("MONITORA_LOG=-\nMONITORA_CONFIG="+filepath.Join(dir, "conf", "vigia.yaml")+"\n"), 0o600)
 	if out, code := cli(t, dir, "config"); code == 0 || !strings.Contains(out, "vigia.yaml is no longer read since 4.0: rename it to monitora.yaml") {
 		t.Errorf("MONITORA_CONFIG naming vigia.yaml: %d %q", code, out)

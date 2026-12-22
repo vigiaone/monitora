@@ -724,7 +724,9 @@ against. monitora reads only `monitora.yaml`: convert the bash version's `hosts.
 `watch.env` with monitora 2.9's `config import` (see [Configuration file](#configuration-file-monitorayaml)),
 and declare what `checks.d/4x-*.sh` did under `checks:`.
 
-Same directory. Never run both in notifying mode.
+Same directory, once its secrets file is `worker.env` (`mv watch.env worker.env`, the
+variables renamed as the CHANGELOG's 4.0 says: monitora refuses a `watch.env`). Never run both in
+notifying mode.
 
 ```sh
 cd ~/watch                                      # the bash version's directory, now with config/monitora.yaml

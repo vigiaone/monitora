@@ -22,7 +22,9 @@ Nothing else changes: the same checks, alerts, state, accounts, sessions and tok
   `VIGIA_CENTRAL_TOKEN` keeps its name (the central platform's, the same in every app). An old
   name stops `run`, `serve` and every command: `VIGIA_DB is no longer read: rename it to
   MONITORA_DB` (a `VIGIA_*` one wherever it is set; an unprefixed one in `worker.env` only, as
-  in a shell it may be another tool's). Never the value.
+  in a shell it may be another tool's). Never the value. An unprefixed one passed in the process
+  environment (`-e MASTODON_TOKEN`, a systemd unit) is neither read nor refused: that channel is
+  simply off, so check the `channels:` line of `monitora config` after the upgrade.
 - **`watch.env` is now `worker.env`** (the runner's secrets, in DIR). A `watch.env` still in DIR
   refuses the start (alone: rename it; beside `worker.env`: delete it).
 - **`vigia.yaml` is now `monitora.yaml`**, and the runner looks for `DIR/config/monitora.yaml`
@@ -61,15 +63,19 @@ its DIR (`~/monitora` below; `mv ~/<old-dir> ~/monitora` first if it had another
    `client_id_env`/`client_secret_env` that says `VIGIA_LOGIN_...` to `MONITORA_LOGIN_...`.
 3. The panel's env file (`panel.env`): `sed -i 's/^VIGIA_\(SECRET\|AUTH_KEY\|LOGIN_CLIENT_ID\|LOGIN_CLIENT_SECRET\)=/MONITORA_\1=/' panel.env`;
    its DSN file (`db.env`): `sed -i 's/^VIGIA_DB=/MONITORA_DB=/' db.env`.
-4. Install the 4.0.0 binary; `monitora config --dir ~/monitora` must print `ok` (read-only;
-   every old name left says what to rename) and `monitora report --dir ~/monitora` shows the
-   same table as before (read-only).
+4. Install the 4.0.0 binary; `monitora config --dir ~/monitora` must print `ok` and the same
+   `channels:` as before (read-only; every old name left in `worker.env`, a `watch.env` or a
+   `vigia.yaml` says what to rename), and `monitora report --dir ~/monitora` shows the fleet
+   (read-only). It reads only the runner's files: `panel.env`, `db.env` and the providers file
+   are checked when the container starts (step 5).
 5. The container: the 4.0.0-BUILD image, `-v ~/monitora/config:/config:ro -e
    MONITORA_CONFIG=/config/monitora.yaml --env-file ~/monitora/db.env --env-file
    ~/monitora/panel.env`, the data mount as before. With compose: `cp panel.env.example
    panel.env` and move the panel's secrets from `.env` into it (renamed), `mkdir config`, move
    `vigia.yaml` and `auth.yaml` into it (`monitora.yaml`, `auth.yaml`, `providers_file:
-   /config/auth.yaml`), then `docker compose up -d`.
+   /config/auth.yaml`), then `docker compose up -d`. Either way the container's log must say
+   "serving the panel and the API"; an old name left in `panel.env`, `db.env` or the providers
+   file stops it with what to rename (`docker logs`).
 6. Turn the timers back on with the new `--dir` (the first run sends nothing new: the state and
    the acks are the same rows).
 

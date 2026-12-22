@@ -104,7 +104,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// only the settings file is read: refusing a DIR without one also keeps an ack typed in
 		// the wrong directory out of a state.db the timer does not read
 		err = fmt.Errorf("%s not found: run in monitora's directory or pass --dir (or set MONITORA_DIR)", vpath)
-		for _, old := range []string{filepath.Join(filepath.Dir(vpath), vfile.OldName), filepath.Join(abs, "conf", vfile.OldName)} {
+		for _, old := range []string{filepath.Join(filepath.Dir(vpath), vfile.OldName),
+			filepath.Join(abs, vfile.ConfigDir, vfile.OldName), filepath.Join(abs, "conf", vfile.OldName)} {
 			if fileExists(old) { // 3.x's file, where 3.x kept it
 				err = fmt.Errorf("%s not found, %s is: %s is no longer read since 4.0: move it to %s (CHANGELOG 4.0, Upgrading)",
 					vpath, old, vfile.OldName, filepath.Join(abs, vfile.ConfigDir, vfile.Name))
