@@ -35,20 +35,20 @@ func TestChangelogHasVersion(t *testing.T) {
 	}
 }
 
-// writeConf writes DIR's vigia.yaml and, when env is not empty, watch.env (secrets only).
+// writeConf writes DIR's monitora.yaml and, when env is not empty, worker.env (secrets only).
 func writeConf(t *testing.T, dir, yaml, env string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, vfile.Name), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if env != "" {
-		if err := os.WriteFile(filepath.Join(dir, "watch.env"), []byte(env), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "worker.env"), []byte(env), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-// testConf writes vigia.yaml into dir and loads it as run does, with environ as the process
+// testConf writes monitora.yaml into dir and loads it as run does, with environ as the process
 // environment.
 func testConf(t *testing.T, dir, yaml string, environ ...string) (*config.Config, *vfile.File) {
 	t.Helper()
@@ -91,7 +91,7 @@ checks:
 func cli(t *testing.T, dir string, args ...string) (string, int) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	if testdb.Postgres() && os.Getenv("VIGIA_DB") == "" {
+	if testdb.Postgres() && os.Getenv("MONITORA_DB") == "" {
 		testdb.Use(t, dir) // one database per test, kept across its commands
 	}
 	code := run(append(args[:1:1], append([]string{"--dir", dir}, args[1:]...)...), &out, &errb)
@@ -102,8 +102,8 @@ func cli(t *testing.T, dir string, args ...string) (string, int) {
 func TestAckCommands(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	// a directory without vigia.yaml is refused (the ack would land where the timer never looks)
-	if out, code := cli(t, dir, "ack", "web-1", "disk", "/opt"); code != 2 || !strings.Contains(out, "vigia.yaml not found") {
+	// a directory without monitora.yaml is refused (the ack would land where the timer never looks)
+	if out, code := cli(t, dir, "ack", "web-1", "disk", "/opt"); code != 2 || !strings.Contains(out, "monitora.yaml not found") {
 		t.Fatalf("ack outside monitora's directory: %q %d", out, code)
 	}
 	writeConf(t, dir, "settings: {lang: pt}\nhosts: [{alias: web-1}]\n", "")
@@ -144,7 +144,7 @@ func TestRunLocal(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	writeConf(t, dir, "settings: {lang: pt}\nhosts: [{alias: local, label: runner}]\n", "VIGIA_LOG=-\n")
+	writeConf(t, dir, "settings: {lang: pt}\nhosts: [{alias: local, label: runner}]\n", "MONITORA_LOG=-\n")
 	if out, code := cli(t, dir, "run", "--dry-run", "--claude-fmt"); code != 0 || !strings.Contains(out, "STATE|runner|reach|ssh|OK") || !strings.Contains(out, fmt.Sprintf("SUMMARY|hosts=1|checks=%d|", len(checks.Builtins()))) {
 		t.Errorf("run: %d\n%s", code, out)
 	}
@@ -179,7 +179,7 @@ func TestRunSendsEndToEnd(t *testing.T) {
 	defer srv.Close()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	writeConf(t, dir, runYAML(srv.URL, srv.URL+"/health"), "VIGIA_LOG=-\nMASTODON_TOKEN=tok\nVIGIA_KUMA_PUSH_URL="+srv.URL+"/push\n")
+	writeConf(t, dir, runYAML(srv.URL, srv.URL+"/health"), "MONITORA_LOG=-\nMONITORA_MASTODON_TOKEN=tok\nMONITORA_KUMA_PUSH_URL="+srv.URL+"/push\n")
 	if out, code := cli(t, dir, "run"); code != 0 {
 		t.Fatalf("run 1: %d\n%s", code, out)
 	}
@@ -196,7 +196,7 @@ func TestRunSendsEndToEnd(t *testing.T) {
 		t.Errorf("kuma pushes: %v", kuma)
 	}
 	// each run leaves what it did for the API's health
-	target := os.Getenv("VIGIA_DB")
+	target := os.Getenv("MONITORA_DB")
 	if target == "" {
 		target = filepath.Join(dir, "state.db")
 	}
@@ -233,9 +233,9 @@ func TestStoreDownStillAlerts(t *testing.T) {
 	defer srv.Close()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	writeConf(t, dir, runYAML(srv.URL, srv.URL+"/health"), "VIGIA_LOG=-\nMASTODON_TOKEN=tok\nVIGIA_KUMA_PUSH_URL="+srv.URL+"/push\n")
+	writeConf(t, dir, runYAML(srv.URL, srv.URL+"/health"), "MONITORA_LOG=-\nMONITORA_MASTODON_TOKEN=tok\nMONITORA_KUMA_PUSH_URL="+srv.URL+"/push\n")
 	good := testdb.Target(t, dir)
-	t.Setenv("VIGIA_DB", "postgres://nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=2")
+	t.Setenv("MONITORA_DB", "postgres://nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=2")
 	marker := filepath.Join(dir, storeMarker)
 
 	if out, code := cli(t, dir, "run"); code != 1 {
@@ -263,7 +263,7 @@ func TestStoreDownStillAlerts(t *testing.T) {
 		t.Errorf("kuma pushes: %v", kuma)
 	}
 	// the database is back: recovery, marker gone, the run judges the problem again
-	t.Setenv("VIGIA_DB", good)
+	t.Setenv("MONITORA_DB", good)
 	if out, code := cli(t, dir, "run"); code != 0 {
 		t.Fatalf("run with the database back: %d\n%s", code, out)
 	}
@@ -312,7 +312,7 @@ func TestImportSQLite(t *testing.T) {
 	dsn := testdb.Use(t, dir)
 	u, _ := url.Parse(dsn)
 	u.User = url.UserPassword(u.User.Username(), "s3cret-pass")
-	t.Setenv("VIGIA_DB", u.String()) // pgtest trusts any password: this one only checks the output
+	t.Setenv("MONITORA_DB", u.String()) // pgtest trusts any password: this one only checks the output
 	out, code := cli(t, dir, "import-sqlite", file)
 	if code != 0 || !strings.Contains(out, "copied 3 states, 1 acks and 2 meta rows") {
 		t.Fatalf("import: %d %s", code, out)

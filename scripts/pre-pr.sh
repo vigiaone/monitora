@@ -25,8 +25,8 @@ pg_setup() { :; }
 # the rest of the test stage, after gofmt and vet: test_step NAME SCRIPT runs SCRIPT in GO_IMAGE
 # with the database; ctr_step NAME IMAGE SCRIPT runs it in another image
 repo_tests() {
-	test_step "go test (SQLite)" 'apk add --no-cache bash >/dev/null && VIGIA_BASH_COMMON=/src/lib/common.sh go test -p 1 ./...'
-	test_step "go test (PostgreSQL)" 'apk add --no-cache bash >/dev/null && GOWEB_TEST_BACKEND=postgres VIGIA_BASH_COMMON=/src/lib/common.sh go test -p 1 ./...'
+	test_step "go test (SQLite)" 'apk add --no-cache bash >/dev/null && MONITORA_BASH_COMMON=/src/lib/common.sh go test -p 1 ./...'
+	test_step "go test (PostgreSQL)" 'apk add --no-cache bash >/dev/null && GOWEB_TEST_BACKEND=postgres MONITORA_BASH_COMMON=/src/lib/common.sh go test -p 1 ./...'
 	# the `syntax` job: every bash script parses
 	ctr_step "bash syntax (job syntax)" alpine:latest \
 		'apk add --no-cache bash >/dev/null && for f in watch.sh lib/common.sh checks.d/*.sh profiles.d/*.conf; do bash -n "$f" || exit 1; done'

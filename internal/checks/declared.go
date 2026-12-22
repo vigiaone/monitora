@@ -18,7 +18,7 @@ import (
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
 )
 
-// Spec is one entry of vigia.yaml's checks: a generic check (unit, port, http, dig, cert)
+// Spec is one entry of monitora.yaml's checks: a generic check (unit, port, http, dig, cert)
 // attached to some hosts. ok/bad override the message ({placeholders} are listed per type in
 // checks.toml.example); everything else has a default.
 type Spec struct {
@@ -61,7 +61,7 @@ var (
 	safePath = regexp.MustCompile(`^/[A-Za-z0-9/._+-]+$`)
 )
 
-// FromSpecs validates declared checks (vigia.yaml's checks) and returns them in
+// FromSpecs validates declared checks (monitora.yaml's checks) and returns them in
 // order. where names the source in errors.
 func FromSpecs(where string, specs []Spec) ([]Check, error) {
 	var out []Check

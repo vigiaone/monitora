@@ -1,4 +1,7 @@
 # secrets and runtime state — NEVER commit
+worker.env
+panel.env
+db.env
 watch.env
 /state/
 /acks/
@@ -28,9 +31,11 @@ trace.txt
 tokens.json
 /db/
 
-# vigia.yaml holds the real fleet: only the example is versioned
+# monitora.yaml (vigia.yaml before 4.0) holds the real fleet: only the example is versioned
+monitora.yaml
+/config/
 vigia.yaml
-!vigia.yaml.example
+.monitora.yaml.lastgood*
 .vigia.yaml.lastgood*
 .config-refused
 .store-down

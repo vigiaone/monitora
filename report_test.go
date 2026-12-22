@@ -90,15 +90,15 @@ func TestReportCentral(t *testing.T) {
 	defer ts.Close()
 
 	dir := t.TempDir()
-	// the token only in watch.env, as deployed (the timer exports nothing)
-	if err := os.WriteFile(filepath.Join(dir, "watch.env"), []byte("VIGIA_CENTRAL_TOKEN=vigia_test_secret\n"), 0o600); err != nil {
+	// the token only in worker.env, as deployed (the timer exports nothing)
+	if err := os.WriteFile(filepath.Join(dir, "worker.env"), []byte("VIGIA_CENTRAL_TOKEN=vigia_test_secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, f := testConf(t, dir, `settings:
   instance: monitora (test)
   vigia_central: {url: "`+ts.URL+`", token_env: VIGIA_CENTRAL_TOKEN}
 hosts: [{alias: web-1, label: web}]
-`, "VIGIA_DB="+testdb.Target(t, dir), "VIGIA_LOG=-")
+`, "MONITORA_DB="+testdb.Target(t, dir), "MONITORA_LOG=-")
 	st, err := state.Open(cfg.DB, false)
 	if err != nil {
 		t.Fatal(err)
@@ -146,10 +146,10 @@ func TestCentralSettings(t *testing.T) {
 		t.Fatalf("default: %v %v", err, cfg.Central())
 	}
 	central := func(url, env string) error {
-		_, err := config.LoadWith(dir, nil, &config.Overlay{Vars: map[string]string{"VIGIA_CENTRAL_URL": url, "VIGIA_CENTRAL_TOKEN_ENV": env}})
+		_, err := config.LoadWith(dir, nil, &config.Overlay{Vars: map[string]string{"MONITORA_CENTRAL_URL": url, "MONITORA_CENTRAL_TOKEN_ENV": env}})
 		return err
 	}
-	if err := central("https://central.example", "MASTODON_TOKEN"); err == nil {
+	if err := central("https://central.example", "MONITORA_MASTODON_TOKEN"); err == nil {
 		t.Error("a token from another variable accepted")
 	}
 	if err := central("http://central.example", "VIGIA_CENTRAL_TOKEN"); err == nil {
@@ -178,7 +178,7 @@ func TestReportCentralQuiet(t *testing.T) {
   quiet: {from: "`+now.Add(-time.Hour).Format("15:04")+`", to: "`+now.Add(time.Hour).Format("15:04")+`"}
   vigia_central: {url: "`+ts.URL+`", token_env: VIGIA_CENTRAL_TOKEN}
 hosts: [{alias: web-1, label: web}, {alias: db-1, label: db}]
-`, "VIGIA_LOG=-\nVIGIA_DB="+testdb.Target(t, dir)+"\n")
+`, "MONITORA_LOG=-\nMONITORA_DB="+testdb.Target(t, dir)+"\n")
 	t.Setenv("VIGIA_CENTRAL_TOKEN", "vigia_test_secret")
 	if code := run([]string{"run", "--dir", dir}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("run: %d", code)
@@ -202,12 +202,12 @@ var reportFiles = []string{"report.go", "report_test.go", "internal/config/repor
 // reportless is how TestBuildsWithoutReport runs the app without reporting: `monitora config`
 // on a temporary directory, which reads the whole config and opens nothing remote.
 func reportless(t *testing.T, dir string) (env, args []string) {
-	for name, body := range map[string]string{"vigia.yaml": "hosts: [{alias: local, label: runner}]\n", "watch.env": "VIGIA_LOG=-\n"} {
+	for name, body := range map[string]string{"monitora.yaml": "hosts: [{alias: local, label: runner}]\n", "worker.env": "MONITORA_LOG=-\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return []string{"HOME=" + dir, "VIGIA_DB=" + filepath.Join(dir, "state.db"), "VIGIA_CONFIG="}, []string{"config", "--dir", dir}
+	return []string{"HOME=" + dir, "MONITORA_DB=" + filepath.Join(dir, "state.db"), "MONITORA_CONFIG="}, []string{"config", "--dir", dir}
 }
 
 // TestBuildsWithoutReport removes reporting as report.go says (reportFiles deleted, the lines

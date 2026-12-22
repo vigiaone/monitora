@@ -31,7 +31,7 @@ type Info struct {
 
 	// Thresholds are the variables it reads, built in (DISK_PCT ...) or declared below.
 	Thresholds []string
-	// Declare are the thresholds it brings (vigia.yaml thresholds.<key>, profiles too).
+	// Declare are the thresholds it brings (monitora.yaml thresholds.<key>, profiles too).
 	Declare []config.Threshold
 	// Texts are its message texts, {en, pt} per key (fmt verbs, as in internal/i18n).
 	Texts map[string][2]string

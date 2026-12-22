@@ -27,11 +27,11 @@ func Target(t testing.TB, dir string) string {
 	return filepath.Join(dir, "state.db")
 }
 
-// Use points VIGIA_DB at the test's database (for code that reads the environment) and
+// Use points MONITORA_DB at the test's database (for code that reads the environment) and
 // returns it.
 func Use(t *testing.T, dir string) string {
 	t.Helper()
 	target := Target(t, dir)
-	t.Setenv("VIGIA_DB", target)
+	t.Setenv("MONITORA_DB", target)
 	return target
 }

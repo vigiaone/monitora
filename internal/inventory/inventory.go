@@ -1,4 +1,4 @@
-// Package inventory is the hosts monitora watches, as vigia.yaml's hosts list them (3.0 dropped
+// Package inventory is the hosts monitora watches, as monitora.yaml's hosts list them (3.0 dropped
 // hosts.list). The alias is "local" (the runner), an ssh alias, lxc:<node>:<vmid> or
 // vm:<node>:<vmid>.
 package inventory
@@ -13,7 +13,7 @@ type Host struct {
 	Alias   string
 	Label   string // as alerts name it (the alias when absent)
 	Profile string // "" = default
-	Line    int    // its position in vigia.yaml's hosts, from 1
+	Line    int    // its position in monitora.yaml's hosts, from 1
 }
 
 // ShortHostname is `hostname -s`.

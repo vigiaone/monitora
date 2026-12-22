@@ -4,6 +4,75 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 4.0.0 — 2026-12-22
+
+monitora's own names: `MONITORA_*` variables, `monitora.yaml`, `worker.env` and the host layout of
+the go-app-template's decision 0004 ([decision 0012](docs/decisions/0012-monitora-names.md)).
+Nothing else changes: the same checks, alerts, state, accounts, sessions and tokens
+(`TestProductionIdentity` pins them).
+
+### Breaking
+- **Variables renamed** (the same values): `VIGIA_DB` → `MONITORA_DB`, `VIGIA_CONFIG` →
+  `MONITORA_CONFIG`, `VIGIA_DIR` → `MONITORA_DIR`, `VIGIA_LOG` → `MONITORA_LOG`, `VIGIA_LISTEN` →
+  `MONITORA_LISTEN`, `VIGIA_SECRET` → `MONITORA_SECRET`, `VIGIA_AUTH_KEY` → `MONITORA_AUTH_KEY`,
+  `VIGIA_KUMA_PUSH_URL` → `MONITORA_KUMA_PUSH_URL`, `VIGIA_LOGIN_CLIENT_ID`/`_SECRET` →
+  `MONITORA_LOGIN_CLIENT_ID`/`_SECRET`, and the channel secrets `MASTODON_TOKEN`,
+  `MATTERMOST_WEBHOOK`, `NTFY_TOPIC`, `NTFY_TOKEN` → `MONITORA_MASTODON_TOKEN`,
+  `MONITORA_MATTERMOST_WEBHOOK`, `MONITORA_NTFY_TOPIC`, `MONITORA_NTFY_TOKEN`.
+  `VIGIA_CENTRAL_TOKEN` keeps its name (the central platform's, the same in every app). An old
+  name stops `run`, `serve` and every command: `VIGIA_DB is no longer read: rename it to
+  MONITORA_DB` (a `VIGIA_*` one wherever it is set; an unprefixed one in `worker.env` only, as
+  in a shell it may be another tool's). Never the value.
+- **`watch.env` is now `worker.env`** (the runner's secrets, in DIR). A `watch.env` still in DIR
+  refuses the start (alone: rename it; beside `worker.env`: delete it).
+- **`vigia.yaml` is now `monitora.yaml`**, and the runner looks for `DIR/config/monitora.yaml`
+  first, then `DIR/monitora.yaml` (`MONITORA_CONFIG` still names any path). A file named
+  `vigia.yaml` is refused; a DIR with only `vigia.yaml` or `conf/vigia.yaml` says where to move
+  it. Its last good copy is `.monitora.yaml.lastgood`, beside it.
+- **The providers file** may no longer name a `VIGIA_*` variable in `client_id_env` or
+  `client_secret_env` (`VIGIA_CENTRAL_*` aside): name `MONITORA_*` ones.
+- The API's `created` for an ack kept in the file is `monitora.yaml` (was `vigia.yaml`); its
+  texts (panel, alerts about a refused file) say `monitora.yaml` and `worker.env`.
+- The repository's examples follow 0004: `config.example.yaml` (was `vigia.yaml.example`),
+  `auth.example.yaml` (was `auth.yaml.example`), `worker.env.example` (was `watch.env.example`)
+  and the new `panel.env.example`; `.env.example` is compose's only (database passwords, image,
+  ports). Compose mounts `./config:/config:ro` with `MONITORA_CONFIG=/config/monitora.yaml`,
+  reads the panel's secrets from `panel.env`, and names the container and network `monitora`.
+- The image sets `MONITORA_DIR=/data` and `MONITORA_LOG=-`.
+
+### Kept
+- The API token prefix `vigia_`, the cookies `__Host-vigia*` and `vigia_lang`, `users.json`,
+  `tokens.json`, `sessions.json`, the TOTP sealing key, the provider ids, the database (tables,
+  keys, migration `vigia-1`), `.lock`, `watch.log`, the marker files and the PVE guard's
+  `/run/bolha-watch/pve.lock`. Threshold names (`DISK_PCT`, `FILES_PCT`...) and the bash oracle's
+  own variables (`lib/common.sh` is frozen; its test pointer is now `MONITORA_BASH_COMMON`).
+
+### Upgrading
+With the timers off (comment both cron lines: the run and `--if-requested`), on the runner, in
+its DIR (`~/monitora` below; `mv ~/<old-dir> ~/monitora` first if it had another name):
+1. `mv watch.env worker.env`, then rename the variables in place (the values stay; never make a
+   new auth key):
+   `sed -i -e 's/^VIGIA_\(DB\|LOG\|LISTEN\|KUMA_PUSH_URL\)=/MONITORA_\1=/' -e 's/^\(MASTODON_TOKEN\|MATTERMOST_WEBHOOK\|NTFY_TOPIC\|NTFY_TOKEN\)=/MONITORA_\1=/' -e '/^VIGIA_CONFIG=/d' worker.env`
+   (drop `VIGIA_CONFIG` when the file goes to `config/monitora.yaml`, step 2; else rename it).
+2. `mkdir -p config && mv <path of vigia.yaml> config/monitora.yaml`, and its
+   `.vigia.yaml.lastgood` to `config/.monitora.yaml.lastgood` (so a refused file still has a
+   fallback). A container that reads the providers file: move `auth.yaml` to `config/auth.yaml`,
+   set `panel.sign_in.providers_file: /config/auth.yaml` in `monitora.yaml`, and rename any
+   `client_id_env`/`client_secret_env` that says `VIGIA_LOGIN_...` to `MONITORA_LOGIN_...`.
+3. The panel's env file (`panel.env`): `sed -i 's/^VIGIA_\(SECRET\|AUTH_KEY\|LOGIN_CLIENT_ID\|LOGIN_CLIENT_SECRET\)=/MONITORA_\1=/' panel.env`;
+   its DSN file (`db.env`): `sed -i 's/^VIGIA_DB=/MONITORA_DB=/' db.env`.
+4. Install the 4.0.0 binary; `monitora config --dir ~/monitora` must print `ok` (read-only;
+   every old name left says what to rename) and `monitora report --dir ~/monitora` shows the
+   same table as before (read-only).
+5. The container: the 4.0.0-BUILD image, `-v ~/monitora/config:/config:ro -e
+   MONITORA_CONFIG=/config/monitora.yaml --env-file ~/monitora/db.env --env-file
+   ~/monitora/panel.env`, the data mount as before. With compose: `cp panel.env.example
+   panel.env` and move the panel's secrets from `.env` into it (renamed), `mkdir config`, move
+   `vigia.yaml` and `auth.yaml` into it (`monitora.yaml`, `auth.yaml`, `providers_file:
+   /config/auth.yaml`), then `docker compose up -d`.
+6. Turn the timers back on with the new `--dir` (the first run sends nothing new: the state and
+   the acks are the same rows).
+
 ## 3.1.0 — 2026-12-21
 
 Built-in checks register themselves, and the panel says what monitora watches

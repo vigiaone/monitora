@@ -35,7 +35,7 @@ func apiWorld(t *testing.T) (*httptest.Server, *server, string) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	cfg, f := testConf(t, dir, apiYAML, "VIGIA_DB="+testdb.Target(t, dir))
+	cfg, f := testConf(t, dir, apiYAML, "MONITORA_DB="+testdb.Target(t, dir))
 	st, err := state.Open(cfg.DB, false)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestAPIReads(t *testing.T) {
 func TestAPIBeforeFirstRun(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	cfg, f := testConf(t, dir, "hosts: [{alias: web-1}]\n", "VIGIA_DB="+testdb.Target(t, dir))
+	cfg, f := testConf(t, dir, "hosts: [{alias: web-1}]\n", "MONITORA_DB="+testdb.Target(t, dir))
 	a := newApp(cfg, f)
 	s := &server{app: a, tk: a.tokens(), now: time.Now}
 	// a request with a token records its last use in the background: wait for that write
@@ -219,13 +219,13 @@ func TestAPIBeforeFirstRun(t *testing.T) {
 	}
 }
 
-// TestAPIFollowsVigiaYAML: serve reads vigia.yaml on every request (a pipeline's change shows
+// TestAPIFollowsVigiaYAML: serve reads monitora.yaml on every request (a pipeline's change shows
 // without a restart), marks the file's acks read-only, falls back to the last good copy, never
 // writes that copy, and keeps what it had when nothing passes.
 func TestAPIFollowsVigiaYAML(t *testing.T) {
 	ts, s, tok := apiWorld(t)
 	dir := s.app.cfg.Dir
-	p := filepath.Join(dir, "vigia.yaml")
+	p := filepath.Join(dir, "monitora.yaml")
 	if _, v := apiGet(t, ts.URL+"/api/v1/hosts", tok); len(v["hosts"].([]any)) != 3 {
 		t.Fatalf("hosts before the change: %v", v)
 	}
@@ -271,7 +271,7 @@ func TestAPIFollowsVigiaYAML(t *testing.T) {
 	}
 }
 
-// The container healthcheck must follow VIGIA_LISTEN, whatever form it takes.
+// The container healthcheck must follow MONITORA_LISTEN, whatever form it takes.
 func TestHealthURL(t *testing.T) {
 	for listen, want := range map[string]string{
 		":8080":          "http://127.0.0.1:8080/healthz",

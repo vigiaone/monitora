@@ -120,7 +120,7 @@ func (a *app) storeBack(ctx context.Context, dry bool) {
 	}
 }
 
-// configState alerts while vigia.yaml is refused (the run goes on with the last good copy) and
+// configState alerts while monitora.yaml is refused (the run goes on with the last good copy) and
 // clears when it is accepted again. The reason is in the log, not in the message.
 func (a *app) configState(ctx context.Context, dry bool) {
 	f := a.file.Load()

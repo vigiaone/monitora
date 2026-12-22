@@ -1,12 +1,16 @@
-# vigia.yaml — every setting of monitora in one file (decision 0005; since 3.0 decision 0010):
-# settings, thresholds, profiles, hosts, checks, permanent acks and serve's panel. Copy to
-# vigia.yaml (gitignored: it names your hosts). An unknown key is refused.
+# monitora.yaml — every setting of monitora in one file (decisions 0005, 0010, 0012): settings,
+# thresholds, profiles, hosts, checks, permanent acks and serve's panel. Copy it to
+# config/monitora.yaml (gitignored: it names your hosts), next to config/auth.yaml; the runner
+# finds it there under its DIR, the container sees the folder at /config
+# (MONITORA_CONFIG=/config/monitora.yaml). An unknown key is refused.
 #
-# The environment and watch.env hold only secrets (MASTODON_TOKEN, MATTERMOST_WEBHOOK,
-# NTFY_TOPIC, NTFY_TOKEN, VIGIA_KUMA_PUSH_URL, the token named by vigia_central.token_env,
-# VIGIA_SECRET, VIGIA_AUTH_KEY and the names the providers file gives) and where things are
-# (VIGIA_DB, VIGIA_CONFIG, VIGIA_DIR, VIGIA_LOG, VIGIA_LISTEN). Any other variable there that was
-# a setting before 3.0 refuses the start, naming the key below. Relative paths are under DIR.
+# The environment, worker.env (the runner) and panel.env (the panel) hold only secrets
+# (MONITORA_MASTODON_TOKEN, MONITORA_MATTERMOST_WEBHOOK, MONITORA_NTFY_TOPIC, MONITORA_NTFY_TOKEN,
+# MONITORA_KUMA_PUSH_URL, the token named by vigia_central.token_env, MONITORA_SECRET,
+# MONITORA_AUTH_KEY and the names the providers file gives) and where things are (MONITORA_DB,
+# MONITORA_CONFIG, MONITORA_DIR, MONITORA_LOG, MONITORA_LISTEN). A variable there that was a
+# setting refuses the start, naming the key below; a 3.x name (VIGIA_DB, MASTODON_TOKEN...)
+# names its 4.0 name. Relative paths are under DIR.
 
 settings:
   lang: en            # en | pt (alerts, report, log)
@@ -17,17 +21,17 @@ settings:
   quiet: {from: "23:00", to: "07:00"}   # run does nothing inside this window
   timeouts: {ssh: 10, run: 90, pve_probe: 5, pve_exec: 60, pve_lock_wait: 20}
   # ssh: {config: /home/me/.ssh/config, known_hosts: /home/me/.ssh/known_hosts}   # default ~/.ssh/...
-  # The channels' addresses; each turns on with its secret in watch.env. A refused file with no
+  # The channels' addresses; each turns on with its secret in worker.env. A refused file with no
   # good copy still lends these to the alert that says so.
   mastodon:
-    url: https://mastodon.example      # the bot's instance (MASTODON_TOKEN in watch.env)
+    url: https://mastodon.example      # the bot's instance (MONITORA_MASTODON_TOKEN in worker.env)
     target: ops                        # the local @handle that receives the DM
     max_chars: 500                     # post size; a longer digest becomes a thread
   ntfy:
-    url: https://ntfy.example          # NTFY_TOPIC (a random topic is a secret) in watch.env
+    url: https://ntfy.example          # MONITORA_NTFY_TOPIC (a random topic is a secret) in worker.env
   # vigia_central:               # report to vigia, the central platform, after every run
   #   url: https://vigia.example
-  #   token_env: VIGIA_CENTRAL_TOKEN   # the token itself stays in watch.env
+  #   token_env: VIGIA_CENTRAL_TOKEN   # the token itself stays in worker.env (the one shared name)
   # instance: monitora (main)    # how vigia names this installation (default: the host name)
 
 thresholds:           # the base for every host
@@ -108,6 +112,6 @@ acks:                 # permanent, read-only (ack/unack and the API cannot chang
 #   trusted_proxies: 127.0.0.1           # whose X-Forwarded-For to believe (the sign-in and the
 #                                        # API's failure limit)
 #   sign_in:
-#     providers_file: /auth/auth.yaml    # goweb's providers file (`auth: providers:`), required
+#     providers_file: /config/auth.yaml  # goweb's providers file (`auth: providers:`), required
 #                                        # with base_url; its secrets by the names it gives
 #     sessions_file: db/sessions.json    # sessions ended by sign-out (default: beside the tokens)

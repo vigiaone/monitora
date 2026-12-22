@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"path/filepath"
 	"regexp"
@@ -21,7 +22,10 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 
+	"go.yaml.in/yaml/v3"
+
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/vfile"
 )
@@ -29,8 +33,8 @@ import (
 // `monitora serve` is the read-only API (goweb's api style, decision 0009 there; 0003 here),
 // so the other apps can ask what is wrong in the fleet. It reads what `run` stored: it never
 // takes the lock, writes the state, measures or sends, and it holds no secret (it needs no
-// watch.env). Every route needs a token (Auth.RequireBearer with the panel, so a local
-// account's tokens end with it; auth.RequireBearer without). With VIGIA_BASE_URL set, serve
+// worker.env). Every route needs a token (Auth.RequireBearer with the panel, so a local
+// account's tokens end with it; auth.RequireBearer without). With MONITORA_BASE_URL set, serve
 // also has the panel and three writes (decision 0006, panel.go and actions.go).
 
 //go:embed openapi.yaml
@@ -41,7 +45,7 @@ type server struct {
 	tk  *auth.Tokens
 	now func() time.Time
 
-	// the panel and the write API (decision 0006): nil when VIGIA_BASE_URL is not set, and
+	// the panel and the write API (decision 0006): nil when MONITORA_BASE_URL is not set, and
 	// serve is the read-only API it was
 	auth *auth.Auth
 	tmpl *template.Template
@@ -51,27 +55,27 @@ type server struct {
 	pgw *state.Store // and one read-write pool for the panel's and the API's changes
 }
 
-// newServer builds the server; with VIGIA_BASE_URL set it adds goweb's sign-in (the same
-// variables as the family's other apps: VIGIA_AUTH, VIGIA_SECRET, VIGIA_AUTH_KEY...).
+// newServer builds the server; with MONITORA_BASE_URL set it adds goweb's sign-in (the same
+// variables as the family's other apps: MONITORA_AUTH, MONITORA_SECRET, MONITORA_AUTH_KEY...).
 func (a *app) newServer() (*server, error) {
 	s := &server{app: a, tk: a.tokens(), now: time.Now}
 	// the API's failure limit counts per client: behind the proxy that is X-Forwarded-For,
 	// otherwise every caller shares the gateway's address and five bad tokens lock out all
-	proxies, err := auth.ParseProxies(a.cfg.Get("VIGIA_TRUSTED_PROXIES"))
+	proxies, err := auth.ParseProxies(a.cfg.Get("MONITORA_TRUSTED_PROXIES"))
 	if err != nil {
-		return nil, fmt.Errorf("VIGIA_TRUSTED_PROXIES: %w", err)
+		return nil, fmt.Errorf("MONITORA_TRUSTED_PROXIES: %w", err)
 	}
 	s.tk.TrustedProxies = proxies
-	if a.cfg.Get("VIGIA_BASE_URL") == "" {
+	if a.cfg.Get("MONITORA_BASE_URL") == "" {
 		return s, nil
 	}
-	ac, err := auth.FromEnv(envPrefix, a.cfg.Get, a.cfg.Dir)
+	ac, err := a.authConfig()
 	if err != nil {
 		return nil, err
 	}
 	// sessions ended by sign-out (goweb 0015) live next to the API's tokens, which serve
 	// already writes: in the container DIR (/data) is read-only and the tokens' mount is not
-	if a.cfg.Get("VIGIA_SESSIONS_FILE") == "" {
+	if a.cfg.Get("MONITORA_SESSIONS_FILE") == "" {
 		ac.SessionsFile = sessionsFile(a.cfg.Tokens)
 	}
 	ac.App, ac.Title, ac.Family, ac.Version = "vigia", "monitora", "gcn", version
@@ -101,7 +105,7 @@ func (a *app) newServer() (*server, error) {
 // store opens the database read-only for one request. A SQLite file is opened per request
 // (a run never waits for the API); PostgreSQL shares one read-only pool, opened again after a
 // failure. release is called when the request is done with it.
-// refresh re-reads vigia.yaml (or the last good copy) so a pipeline's change shows without a
+// refresh re-reads monitora.yaml (or the last good copy) so a pipeline's change shows without a
 // restart, as hosts.list always did. serve never writes the copy. On a file that does not
 // pass at all it keeps what it had and logs.
 func (s *server) refresh() {
@@ -143,20 +147,72 @@ func (s *server) store() (st *state.Store, release func(), err error) {
 	return &cp, func() {}, nil
 }
 
-// sessionsFile is the default VIGIA_SESSIONS_FILE: sessions.json beside the tokens file.
+// sessionsFile is the default MONITORA_SESSIONS_FILE: sessions.json beside the tokens file.
 func sessionsFile(tokens string) string {
 	return filepath.Join(filepath.Dir(tokens), "sessions.json")
 }
 
+// authConfig is goweb's sign-in from the providers file, once its *_env keys name no variable
+// 4.0 renamed (checkProvidersEnv).
+func (a *app) authConfig() (auth.Config, error) {
+	if err := checkProvidersEnv(a.cfg.Get(envPrefix + "_AUTH_CONFIG")); err != nil {
+		return auth.Config{}, err
+	}
+	return auth.FromEnv(envPrefix, a.cfg.Get, a.cfg.Dir)
+}
+
+// checkProvidersEnv refuses a providers file whose client_id_env or client_secret_env names a
+// 3.x variable (VIGIA_LOGIN_CLIENT_ID...): since 4.0 monitora's variables start with
+// MONITORA_ (decision 0012). The central platform's VIGIA_CENTRAL_* names are not monitora's.
+// The message names the key and both variables, never a value. A file that cannot be read is
+// left to goweb, which says why.
+func checkProvidersEnv(path string) error {
+	if path == "" {
+		return nil
+	}
+	body, err := os.ReadFile(path) // #nosec G304 -- the operator's providers file
+	if err != nil {
+		return nil
+	}
+	var y struct {
+		Auth struct {
+			Providers []struct {
+				ID              string `yaml:"id"`
+				ClientIDEnv     string `yaml:"client_id_env"`
+				ClientSecretEnv string `yaml:"client_secret_env"`
+			} `yaml:"providers"`
+		} `yaml:"auth"`
+	}
+	if yaml.Unmarshal(body, &y) != nil {
+		return nil
+	}
+	var bad []string
+	for _, p := range y.Auth.Providers {
+		for _, k := range []struct{ key, name string }{{"client_id_env", p.ClientIDEnv}, {"client_secret_env", p.ClientSecretEnv}} {
+			nk := config.RenamedTo(k.name)
+			if rest, ok := strings.CutPrefix(k.name, "VIGIA_"); ok && nk == "" && !strings.HasPrefix(k.name, "VIGIA_CENTRAL_") {
+				nk = envPrefix + "_" + rest
+			}
+			if nk != "" {
+				bad = append(bad, fmt.Sprintf("auth.providers.%s.%s names %s, no longer read since 4.0: name %s (and rename the variable)", p.ID, k.key, k.name, nk))
+			}
+		}
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("%s: %s", path, strings.Join(bad, "; "))
+	}
+	return nil
+}
+
 // envPrefix starts monitora's own variables (goweb's auth reads <envPrefix>_SECRET,
 // <envPrefix>_AUTH_KEY...). The identity it does not touch is pinned by TestProductionIdentity.
-const envPrefix = "VIGIA"
+const envPrefix = "MONITORA"
 
 func (a *app) tokens() *auth.Tokens {
 	return &auth.Tokens{Path: a.cfg.Tokens, Prefix: "vigia"}
 }
 
-// healthURL is where the container healthcheck finds the server. It follows VIGIA_LISTEN in
+// healthURL is where the container healthcheck finds the server. It follows MONITORA_LISTEN in
 // every form: a wildcard or empty host means "this machine", a specific address (IPv6 in
 // brackets included) is probed as it is.
 func healthURL(listen string) (string, error) {
@@ -308,7 +364,7 @@ func (s *server) logRead(r *http.Request, e auth.Event) {
 func (s *server) routes(mux *http.ServeMux) *api.Router {
 	guard := func(h http.Handler) http.Handler {
 		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			s.refresh() // one view of vigia.yaml per request, before hosts, checks or acks are read
+			s.refresh() // one view of monitora.yaml per request, before hosts, checks or acks are read
 			h.ServeHTTP(w, r)
 		})
 		if s.auth == nil { // headless: no accounts, so no token has an owner to check
@@ -558,7 +614,7 @@ type apiCheck struct {
 	File        string   `json:"file,omitempty"`
 }
 
-// GET /api/v1/checks: the built-ins and the checks declared in vigia.yaml.
+// GET /api/v1/checks: the built-ins and the checks declared in monitora.yaml.
 func (s *server) apiChecks(w http.ResponseWriter, _ *http.Request) {
 	cks, err := s.app.loadChecks()
 	if err != nil {
@@ -596,7 +652,7 @@ type apiAckItem struct {
 	Mode    string  `json:"mode"`
 	Until   *string `json:"until"`
 	Created string  `json:"created"`
-	// ReadOnly: the ack is in vigia.yaml; only a change to the file removes it
+	// ReadOnly: the ack is in monitora.yaml; only a change to the file removes it
 	ReadOnly bool `json:"read_only"`
 }
 
@@ -618,7 +674,7 @@ func (s *server) channels() ([]state.Channel, string) {
 func (s *server) apiConfig(w http.ResponseWriter, _ *http.Request) {
 	type out struct {
 		Version      string   `json:"version"`
-		Source       string   `json:"source"` // "file" (vigia.yaml): since 3.0 the only one
+		Source       string   `json:"source"` // "file" (monitora.yaml): since 3.0 the only one
 		Digest       string   `json:"digest,omitempty"`
 		FromLastGood bool     `json:"from_last_good"`
 		Sets         []string `json:"sets"`
@@ -638,7 +694,7 @@ func (s *server) apiConfig(w http.ResponseWriter, _ *http.Request) {
 		if f.Sets != nil {
 			v.Sets = f.Sets
 		}
-		if l := f.Overlay().Vars["VIGIA_LANG"]; l != "" { // the file as it is now (run reads it each time)
+		if l := f.Overlay().Vars["MONITORA_LANG"]; l != "" { // the file as it is now (run reads it each time)
 			v.Language = l
 		}
 		if l := f.Overlay().Vars["WATCH_LABEL"]; l != "" {

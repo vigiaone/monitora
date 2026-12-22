@@ -24,7 +24,7 @@ type viewWatch struct {
 	Declared []viewDeclared
 }
 
-// declaredTypes are the types vigia.yaml's checks can have, in the order the box lists them.
+// declaredTypes are the types monitora.yaml's checks can have, in the order the box lists them.
 var declaredTypes = []string{"unit", "port", "http", "dig", "cert"}
 
 func (s *server) watchView(lang string, t map[string]string) viewWatch {

@@ -1,5 +1,6 @@
 # auth.yaml — the panel's sign-in: goweb's providers file, named by panel.sign_in.providers_file
-# in vigia.yaml. No secret goes here: an OIDC client's id and secret stay in the environment
+# in monitora.yaml. Copy it to config/auth.yaml, next to config/monitora.yaml: the container sees
+# it at /config/auth.yaml. No secret goes here: an OIDC client's id and secret stay in the environment
 # under the names client_id_env and client_secret_env give. A provider's id names people's
 # sessions: never change it once in use.
 auth:
@@ -15,8 +16,8 @@ auth:
     #   type: oidc
     #   label: Single sign-on
     #   issuer: https://id.example.org
-    #   client_id_env: VIGIA_LOGIN_CLIENT_ID
-    #   client_secret_env: VIGIA_LOGIN_CLIENT_SECRET
+    #   client_id_env: MONITORA_LOGIN_CLIENT_ID
+    #   client_secret_env: MONITORA_LOGIN_CLIENT_SECRET
     #   scopes: [openid, profile, email]
     #   roles_claim: groups
     #   roles: {monitora-admins: admin, monitora-editors: editor, monitora-viewers: viewer}

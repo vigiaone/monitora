@@ -86,7 +86,7 @@ func runOracle(t *testing.T) string {
 
 // TestStateMachineMatchesBash compares Apply with the output the bash report() gave for the
 // same scenarios (testdata/oracle.golden, made by oracle.sh from the production
-// lib/common.sh). With VIGIA_BASH_COMMON=<path to common.sh> it runs bash live too.
+// lib/common.sh). With MONITORA_BASH_COMMON=<path to common.sh> it runs bash live too.
 func TestStateMachineMatchesBash(t *testing.T) {
 	got := runOracle(t)
 	want, err := os.ReadFile("testdata/oracle.golden")
@@ -96,7 +96,7 @@ func TestStateMachineMatchesBash(t *testing.T) {
 	if got != string(want) {
 		t.Errorf("Go state machine differs from bash:\n--- got\n%s\n--- want\n%s", got, want)
 	}
-	if lib := os.Getenv("VIGIA_BASH_COMMON"); lib != "" {
+	if lib := os.Getenv("MONITORA_BASH_COMMON"); lib != "" {
 		in, _ := os.Open("testdata/oracle.txt")
 		defer in.Close()
 		cmd := exec.Command("bash", "testdata/oracle.sh", lib)

@@ -13,11 +13,11 @@ import (
 
 // The three things a person (panel) or a token (API) may change (decision 0006): an ack on a
 // key the state already has, its removal, and a request for a run now. Hosts, checks and the
-// file's acks change only in vigia.yaml. The panel and the API call these same functions.
+// file's acks change only in monitora.yaml. The panel and the API call these same functions.
 
 var (
 	errNotFound = errors.New("not found")
-	errFromFile = errors.New("in vigia.yaml")
+	errFromFile = errors.New("in monitora.yaml")
 	errBadInput = errors.New("bad input")
 	errTooSoon  = errors.New("too soon")
 )

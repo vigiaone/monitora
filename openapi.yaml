@@ -115,7 +115,7 @@ paths:
     get:
       tags: [fleet]
       operationId: listChecks
-      summary: The built-in checks and the ones declared in vigia.yaml
+      summary: The built-in checks and the ones declared in monitora.yaml
       responses:
         "200":
           description: Every check, in the order a run applies them.
@@ -175,15 +175,15 @@ paths:
                         subject: {type: string}
                         mode: {type: string, description: "mute, or the seconds between reminders."}
                         until: {$ref: "#/components/schemas/Time"}
-                        created: {type: string, description: "When it was set, or `vigia.yaml` for an ack kept in the file."}
-                        read_only: {type: boolean, description: "In vigia.yaml: only a change to the file removes it."}
+                        created: {type: string, description: "When it was set, or `monitora.yaml` for an ack kept in the file."}
+                        read_only: {type: boolean, description: "In monitora.yaml: only a change to the file removes it."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
       tags: [write]
       operationId: createAck
       summary: Ack a stored key (scope acks:write)
-      description: "Only with the panel on (VIGIA_BASE_URL). The key must exist in the state (see /states); an ack the file holds is refused with 409 `read_only`."
+      description: "Only with the panel on (panel.base_url). The key must exist in the state (see /states); an ack the file holds is refused with 409 `read_only`."
       requestBody:
         required: true
         content:
@@ -248,7 +248,7 @@ paths:
       tags: [meta]
       operationId: config
       summary: Where the configuration comes from
-      description: "No value and no secret: where monitora reads its configuration (`file`, vigia.yaml: since 3.0 the only source), the file's digest, whether it runs on the last good copy because the file was refused, and which sections the file sets."
+      description: "No value and no secret: where monitora reads its configuration (`file`, monitora.yaml: since 3.0 the only source), the file's digest, whether it runs on the last good copy because the file was refused, and which sections the file sets."
       responses:
         "200":
           description: The configuration's source.
@@ -282,7 +282,7 @@ paths:
       tags: [meta]
       operationId: health
       summary: The app's health in the family's common format
-      description: "`checks`: `database`, and `last_run` (degraded when older than VIGIA_LATE_MINUTES, 45 by default, or when its notifications failed). A run inside the quiet window counts."
+      description: "`checks`: `database`, and `last_run` (degraded when older than settings.late_minutes, 45 by default, or when its notifications failed). A run inside the quiet window counts."
       responses:
         "200":
           description: ok or degraded.
@@ -344,7 +344,7 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Problem"}
     ReadOnly:
-      description: The ack is in vigia.yaml and changes only there (`read_only`).
+      description: The ack is in monitora.yaml and changes only there (`read_only`).
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Problem"}

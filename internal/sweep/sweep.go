@@ -41,7 +41,7 @@ func (s *Sweep) Collect(ctx context.Context) ([]*checks.Host, error) {
 		}
 		t, err := s.Runner.Target(inv.Alias)
 		if err != nil {
-			return nil, fmt.Errorf("vigia.yaml hosts[%d]: %v", inv.Line-1, err)
+			return nil, fmt.Errorf("monitora.yaml hosts[%d]: %v", inv.Line-1, err)
 		}
 		out[i] = &checks.Host{Host: inv, T: t, Tun: tun, Lang: s.Lang, SSHTimeout: s.Cfg.SSHTimeout, Log: s.Log}
 	}

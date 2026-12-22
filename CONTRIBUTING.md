@@ -25,7 +25,7 @@ issue first so we can agree on the approach.
 
 - every rule under "Rules a change must keep" has the tests that guard it; a change that weakens
   one is a bug even when no test catches it (notify on transitions only, a read-only `report`,
-  enforced known_hosts, secrets only in `watch.env`, measured text treated as untrusted, the
+  enforced known_hosts, secrets only in `worker.env`, measured text treated as untrusted, the
   narrow writes of `serve`, SQL written once for both databases, alerts even with a broken state);
 - `gofmt`, `go vet`, the tests (on SQLite and again on PostgreSQL) and `bash -n` on the bash
   version's scripts must pass;
@@ -37,7 +37,7 @@ issue first so we can agree on the approach.
 
 A change people will notice needs an entry `## X.Y.Z — YYYY-MM-DD` in [CHANGELOG.md](CHANGELOG.md)
 and a `VERSION` bump: a fix is a patch, a new check type or option a minor, a changed
-`vigia.yaml` or `watch.env` format a major; `TestChangelogHasVersion` fails without the entry.
+`monitora.yaml` or `worker.env` format a major; `TestChangelogHasVersion` fails without the entry.
 Docs, tests or CI alone need neither. If you are unsure about the bump, leave it to us and say so
 in the merge request.
 

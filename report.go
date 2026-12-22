@@ -20,8 +20,8 @@ import (
 // daemon, so each run sends what is queued; what the platform did not take waits for the next
 // run. A run in the quiet window measures nothing but still sends the stored state (without
 // messages), so the platform hears from monitora every run, day and night. Settings:
-// VIGIA_CENTRAL_URL and VIGIA_CENTRAL_TOKEN_ENV (the name of the variable with the token), in
-// watch.env or as vigia_central in vigia.yaml. Reporting never fails a run:
+// MONITORA_CENTRAL_URL and MONITORA_CENTRAL_TOKEN_ENV (the name of the variable with the token), in
+// worker.env or as vigia_central in monitora.yaml. Reporting never fails a run:
 // errors are logged.
 //
 // What goes: the counts, and for each key that is not OK its host, check, subject, state,
@@ -32,7 +32,7 @@ import (
 // internal/state/report.go, each plugged in the same way. To remove reporting: delete those
 // four report.go files (not internal/sweep's) and report_test.go, the lines marked "remove this
 // line with report.go" (TestBuildsWithoutReport does exactly that) and the commented keys in
-// vigia.yaml.example and watch.env.example.
+// monitora.yaml.example and worker.env.example.
 
 func init() {
 	quietRuns = append(quietRuns, (*app).reportQuiet)
@@ -165,7 +165,7 @@ func (a *app) reportCentral(st *state.Store, measured []*checks.Host, hosts, che
 	if !c.Enabled() {
 		return
 	}
-	// a.cfg.Get is the environment with watch.env over it: the token lives in watch.env (rule 7),
+	// a.cfg.Get is the environment with worker.env over it: the token lives in worker.env (rule 7),
 	// which the timer does not export.
 	token, err := c.Token(centralWhere, a.cfg.Get)
 	if err != nil {

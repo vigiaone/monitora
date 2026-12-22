@@ -45,7 +45,7 @@
 {{/* The ack column of a state row: the ack, the file lock, or (editors) the forms. */}}
 {{define "ackcell"}}{{$p := .P}}{{with .S}}
   {{if .Ack}}<span class="pill info">{{.Ack}}</span>{{if .AckUntil}} <small>{{$p.T.until}} {{.AckUntil}}</small>{{end}}
-    {{if .AckFile}} <span class="pill" title="{{$p.T.file_lock_title}}">vigia.yaml</span>
+    {{if .AckFile}} <span class="pill" title="{{$p.T.file_lock_title}}">monitora.yaml</span>
     {{else if $p.Editor}} <form class="inline" method="post" action="/unack">{{$p.CSRF}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="next" value="{{$p.Next}}"><button class="btn secondary compact" type="submit">{{$p.T.unack}}</button></form>{{end}}
   {{else if and $p.Editor (ne .State "OK")}}
     <form class="ackform" method="post" action="/ack">{{$p.CSRF}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="next" value="{{$p.Next}}">
@@ -76,5 +76,5 @@
   <div><dt><span class="pill warn">{{.T.state_PENDING}}</span></dt><dd>{{.T.legend_pending}}</dd></div>
   <div><dt><span class="pill ok">{{.T.state_OK}}</span></dt><dd>{{.T.legend_ok}}</dd></div>
   <div><dt><span class="pill info">{{.T.mode_mute}}</span></dt><dd>{{.T.legend_ack}}</dd></div>
-  <div><dt><span class="pill">vigia.yaml</span></dt><dd>{{.T.legend_file}}</dd></div>
+  <div><dt><span class="pill">monitora.yaml</span></dt><dd>{{.T.legend_file}}</dd></div>
 </dl>{{end}}

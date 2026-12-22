@@ -41,7 +41,7 @@ func TestParseGood(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := f.Overlay().Vars
-	for k, want := range map[string]string{"VIGIA_LANG": "pt", "WATCH_LABEL": "frota", "QUIET_START": "23:00",
+	for k, want := range map[string]string{"MONITORA_LANG": "pt", "WATCH_LABEL": "frota", "QUIET_START": "23:00",
 		"QUIET_END": "07:00", "MASTODON_MAX_CHARS": "480", "DISK_PCT": "80"} {
 		if v[k] != want {
 			t.Errorf("%s = %q, want %q", k, v[k], want)
@@ -143,7 +143,7 @@ func TestUnquotedScalarsKeepTheirText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]string{"DISK_PCT": "80", "LOAD_FACTOR": "1.0", "QUIET_START": "23:00", "QUIET_END": "07:00", "VIGIA_PARALLEL": "4"} {
+	for k, want := range map[string]string{"DISK_PCT": "80", "LOAD_FACTOR": "1.0", "QUIET_START": "23:00", "QUIET_END": "07:00", "MONITORA_PARALLEL": "4"} {
 		if got := f.Overlay().Vars[k]; got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)
 		}
@@ -158,7 +158,7 @@ func TestAckOnCheckWithSymbols(t *testing.T) {
 }
 
 func TestExampleParses(t *testing.T) {
-	b, err := os.ReadFile("../../vigia.yaml.example")
+	b, err := os.ReadFile("../../config.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,8 +183,8 @@ hosts: [{alias: a}]
 		t.Fatal(err)
 	}
 	for k, want := range map[string]string{"MASTODON_URL": "https://social.example", "MASTODON_TARGET": "ops", "NTFY_URL": "https://ntfy.example",
-		"VIGIA_SSH_CONFIG": "ssh/config", "VIGIA_BASE_URL": "https://monitora.example", "VIGIA_TOKENS": "db/tokens.json",
-		"VIGIA_TRUSTED_PROXIES": "127.0.0.1", "VIGIA_AUTH_CONFIG": "/auth/auth.yaml", "VIGIA_SESSIONS_FILE": "db/sessions.json"} {
+		"MONITORA_SSH_CONFIG": "ssh/config", "MONITORA_BASE_URL": "https://monitora.example", "MONITORA_TOKENS": "db/tokens.json",
+		"MONITORA_TRUSTED_PROXIES": "127.0.0.1", "MONITORA_AUTH_CONFIG": "/auth/auth.yaml", "MONITORA_SESSIONS_FILE": "db/sessions.json"} {
 		if got := f.Overlay().Vars[k]; got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)
 		}
@@ -214,7 +214,7 @@ func TestChannelsFromARefusedFile(t *testing.T) {
 		t.Fatal("broken file accepted")
 	}
 	ov := Channels(p)
-	if ov == nil || ov.Vars["MASTODON_URL"] != "https://social.example" || ov.Vars["MASTODON_TARGET"] != "ops" || ov.Vars["VIGIA_LANG"] != "pt" {
+	if ov == nil || ov.Vars["MASTODON_URL"] != "https://social.example" || ov.Vars["MASTODON_TARGET"] != "ops" || ov.Vars["MONITORA_LANG"] != "pt" {
 		t.Errorf("channels = %+v", ov)
 	}
 }

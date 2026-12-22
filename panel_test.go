@@ -45,12 +45,12 @@ func newPanelWorld(t *testing.T, level string) *panelWorld {
 	ts := httptest.NewUnstartedServer(nil)
 	ts.StartTLS()
 	t.Cleanup(ts.Close)
-	// the sign-in as deployed: goweb's providers file named in vigia.yaml, its secrets in
-	// watch.env (where `monitora user` finds them too)
+	// the sign-in as deployed: goweb's providers file named in monitora.yaml, its secrets in
+	// worker.env (where `monitora user` finds them too)
 	if err := os.WriteFile(filepath.Join(dir, "auth.yaml"), []byte(testProviders), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	writeConf(t, dir, apiYAML, "VIGIA_DB="+base.app.cfg.DB+"\nVIGIA_SECRET="+strings.Repeat("s", 32)+"\nVIGIA_AUTH_KEY="+strings.Repeat("k", 32)+"\n")
+	writeConf(t, dir, apiYAML, "MONITORA_DB="+base.app.cfg.DB+"\nMONITORA_SECRET="+strings.Repeat("s", 32)+"\nMONITORA_AUTH_KEY="+strings.Repeat("k", 32)+"\n")
 	cfg, f := testConf(t, dir, apiYAML+"panel:\n  base_url: "+ts.URL+"\n  sign_in: {providers_file: auth.yaml}\n")
 	a := newApp(cfg, f)
 	l, err := a.localAccounts()
@@ -65,7 +65,7 @@ func newPanelWorld(t *testing.T, level string) *panelWorld {
 		t.Fatal(err)
 	}
 	if s.auth == nil {
-		t.Fatal("no sign-in with VIGIA_BASE_URL set")
+		t.Fatal("no sign-in with MONITORA_BASE_URL set")
 	}
 	ts.Config.Handler = s.handler()
 	jar, _ := cookiejar.New(nil)
@@ -205,8 +205,8 @@ func TestPanelPages(t *testing.T) {
 // file's ack or a key that does not exist, and asks for a run once.
 func TestPanelEditorActs(t *testing.T) {
 	w := newPanelWorld(t, "editor")
-	_ = os.WriteFile(filepath.Join(w.dir, "vigia.yaml"), []byte("hosts:\n  - {alias: web-1, label: web}\n  - {alias: db-1, label: db}\nacks:\n  - {host: db, check: load, subject: load15}\n"), 0o600)
-	w.s.app.filePath = filepath.Join(w.dir, "vigia.yaml")
+	_ = os.WriteFile(filepath.Join(w.dir, "monitora.yaml"), []byte("hosts:\n  - {alias: web-1, label: web}\n  - {alias: db-1, label: db}\nacks:\n  - {host: db, check: load, subject: load15}\n"), 0o600)
+	w.s.app.filePath = filepath.Join(w.dir, "monitora.yaml")
 	key := state.Key("web", "disk", "/")
 	loc := func(res *http.Response) string { return res.Header.Get("Location") }
 	noFollow := func() {
@@ -293,8 +293,8 @@ func apiCall(t *testing.T, c *http.Client, method, u, tok, body string) int {
 // wrong scope never write. The file's ack is 409, an unknown key 404.
 func TestAPIWritesNeedScope(t *testing.T) {
 	w := newPanelWorld(t, "editor")
-	_ = os.WriteFile(filepath.Join(w.dir, "vigia.yaml"), []byte("hosts:\n  - {alias: web-1, label: web}\n  - {alias: db-1, label: db}\nacks:\n  - {host: db, check: load, subject: load15}\n"), 0o600)
-	w.s.app.filePath = filepath.Join(w.dir, "vigia.yaml")
+	_ = os.WriteFile(filepath.Join(w.dir, "monitora.yaml"), []byte("hosts:\n  - {alias: web-1, label: web}\n  - {alias: db-1, label: db}\nacks:\n  - {host: db, check: load, subject: load15}\n"), 0o600)
+	w.s.app.filePath = filepath.Join(w.dir, "monitora.yaml")
 	acksOnly, _, err := w.s.tk.CreateScoped("bot-acks", "test", 0, []string{scopeAcks})
 	if err != nil {
 		t.Fatal(err)
@@ -384,7 +384,7 @@ func TestAPIWritesNeedScope(t *testing.T) {
 // lock out the others (they all arrive from the proxy's address).
 func TestAPIFailuresCountPerClient(t *testing.T) {
 	_, base, readTok := apiWorld(t)
-	cfg, f := testConf(t, base.app.cfg.Dir, apiYAML+"panel: {trusted_proxies: 192.0.2.1}\n", "VIGIA_DB="+base.app.cfg.DB)
+	cfg, f := testConf(t, base.app.cfg.Dir, apiYAML+"panel: {trusted_proxies: 192.0.2.1}\n", "MONITORA_DB="+base.app.cfg.DB)
 	s, err := newApp(cfg, f).newServer()
 	if err != nil {
 		t.Fatal(err)
@@ -410,7 +410,7 @@ func TestAPIFailuresCountPerClient(t *testing.T) {
 	}
 }
 
-// Without the panel (no VIGIA_BASE_URL) serve has no write route at all.
+// Without the panel (no MONITORA_BASE_URL) serve has no write route at all.
 func TestNoWritesWithoutPanel(t *testing.T) {
 	ts, _, tok := apiWorld(t)
 	if code := apiCall(t, http.DefaultClient, "POST", ts.URL+"/api/v1/runs", tok, ""); code == 202 {
@@ -464,7 +464,7 @@ func TestChannelsShownWithoutSecrets(t *testing.T) {
   ntfy: {url: "https://push.example"}
   quiet: {from: "23:00", to: "07:00"}
 hosts: [{alias: a}]
-`, "VIGIA_DB="+filepath.Join(dir, "x.db"), "MASTODON_TOKEN=SECRET2", "MATTERMOST_WEBHOOK=https://chat.example/hooks/SECRET3", "NTFY_TOPIC=SECRET4")
+`, "MONITORA_DB="+filepath.Join(dir, "x.db"), "MONITORA_MASTODON_TOKEN=SECRET2", "MONITORA_MATTERMOST_WEBHOOK=https://chat.example/hooks/SECRET3", "MONITORA_NTFY_TOPIC=SECRET4")
 	ch := (&app{cfg: cfg}).channels()
 	got := map[string]state.Channel{}
 	for _, c := range ch {

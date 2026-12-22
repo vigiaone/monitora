@@ -1,6 +1,6 @@
 // Package i18n holds every text monitora prints or sends, in English and Portuguese. The
 // Portuguese texts are byte-for-byte the ones the bash version (bolha-watch) sent, so a
-// switch with VIGIA_LANG=pt changes nothing for the people reading the alerts.
+// switch with MONITORA_LANG=pt changes nothing for the people reading the alerts.
 package i18n
 
 import (
@@ -55,10 +55,10 @@ var texts = map[string][2]string{ // key: {en, pt}
 	"log.noevents":        {"no events.", "sem eventos."},
 	"store.down":          {"state database unreachable — %d problems measured now could not be judged", "banco de estado inacessível — %d problemas medidos agora não puderam ser avaliados"},
 	"store.up":            {"state database back after %s", "banco de estado de volta depois de %s"},
-	"config.refused":      {"vigia.yaml refused — running on the last good copy (the reason is in the log)", "vigia.yaml recusado — rodando com a última cópia boa (o motivo está no log)"},
-	"config.ok":           {"vigia.yaml accepted again after %s", "vigia.yaml aceito de novo depois de %s"},
+	"config.refused":      {"monitora.yaml refused — running on the last good copy (the reason is in the log)", "monitora.yaml recusado — rodando com a última cópia boa (o motivo está no log)"},
+	"config.ok":           {"monitora.yaml accepted again after %s", "monitora.yaml aceito de novo depois de %s"},
 	"log.requested":       {"run requested by %s", "rodada pedida por %s"},
-	"config.refused.none": {"vigia.yaml refused and no good copy to run on — this run did not happen (the reason is in the log)", "vigia.yaml recusado e sem cópia boa para rodar — esta rodada não aconteceu (o motivo está no log)"},
+	"config.refused.none": {"monitora.yaml refused and no good copy to run on — this run did not happen (the reason is in the log)", "monitora.yaml recusado e sem cópia boa para rodar — esta rodada não aconteceu (o motivo está no log)"},
 	"log.dry":             {"DRY-RUN, not sending. Digest:", "DRY-RUN, não enviando. Digest:"},
 	"log.sent":            {"sent: %d new, %d reminders, %d recoveries.", "enviado: %d novos, %d re-lembretes, %d recuperações."},
 	"log.locked":          {"another run in progress, leaving.", "outro run em andamento, saindo."},
@@ -75,7 +75,7 @@ var texts = map[string][2]string{ // key: {en, pt}
 	"ack.until":    {"  until %s", "  até %s"},
 	"unack.usage":  {"usage: monitora unack <label> <check> <subject>", "uso: monitora unack <label> <check> <subject>"},
 	"unack.done":   {"ack removed: %s %s %s", "ack removido: %s %s %s"},
-	"ack.fromfile": {"%s %s %s is acked in vigia.yaml: change it there", "%s %s %s tem ack no vigia.yaml: mude lá"},
+	"ack.fromfile": {"%s %s %s is acked in monitora.yaml: change it there", "%s %s %s tem ack no monitora.yaml: mude lá"},
 	"unack.none":   {"no ack for: %s %s %s", "sem ack pra: %s %s %s"},
 	"acks.line":    {"%-16s %-6s %-18s mode=%-8s %s", "%-16s %-6s %-18s modo=%-8s %s"},
 	"acks.until":   {"until %s", "até %s"},

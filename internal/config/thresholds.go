@@ -20,7 +20,7 @@ const (
 )
 
 // Threshold is a per-host threshold a check brings with it (decision 0011): the variable
-// monitora uses inside, its key under vigia.yaml's thresholds (and profiles), its default.
+// monitora uses inside, its key under monitora.yaml's thresholds (and profiles), its default.
 type Threshold struct {
 	Var, Key, Default string
 	Kind              ThresholdKind
@@ -42,7 +42,7 @@ func init() {
 	}
 }
 
-// RegisterThreshold adds a threshold to the ones a profile and vigia.yaml can set. It is
+// RegisterThreshold adds a threshold to the ones a profile and monitora.yaml can set. It is
 // called from a check's init (checks.Register); a name or key already taken, or a default
 // its kind refuses, is a programming error and panics at start.
 func RegisterThreshold(t Threshold) {

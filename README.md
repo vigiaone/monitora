@@ -20,7 +20,7 @@ gutocarvalho.net fleet's panel is [monitora.gutocarvalho.net](https://monitora.g
 - [API](#api)
 - [Commands](#commands)
 - [ACK / silence](#ack--silence)
-- [Configuration file (`vigia.yaml`)](#configuration-file-vigiayaml)
+- [Configuration file (`monitora.yaml`)](#configuration-file-monitorayaml)
 - [Inventory and profiles](#inventory-and-profiles)
 - [Declared checks](#declared-checks)
 - [Remote execution](#remote-execution)
@@ -42,7 +42,7 @@ gutocarvalho.net fleet's panel is [monitora.gutocarvalho.net](https://monitora.g
 monitora has two halves that share one database:
 
 - **`monitora run`** is the watcher. A timer starts it on a runner host (outside the
-  infrastructure it watches). It reads your hosts and checks from `vigia.yaml`, measures each
+  infrastructure it watches). It reads your hosts and checks from `monitora.yaml`, measures each
   host over SSH (plus local checks and Proxmox guests through `pct exec` / `qm guest exec`),
   compares with the last state and sends a message only when a state changes. Nothing is
   installed on the hosts.
@@ -66,7 +66,7 @@ Built in, on every host:
 | `load`  | `load15` > `nproc` × `load_factor` | the 15-min average is "sustained" already |
 | `files` | open file handles ≥ `files_pct` (80%) of the kernel's limit | `/proc/sys/fs/file-nr`; containers are skipped (they see their host's counter); `files_pct: 0` turns it off |
 
-Declared in `vigia.yaml` (see [Declared checks](#declared-checks)): systemd units,
+Declared in `monitora.yaml` (see [Declared checks](#declared-checks)): systemd units,
 listening ports, HTTP endpoints, validating resolvers (dig) and certificate expiry.
 
 The panel's overview has the same in a box, "what monitora watches", built from the checks
@@ -85,7 +85,7 @@ is edited. `internal/checks/files.go` is the example to copy:
    (BAD or OK). It only measures: holds, reminders and acks are the state machine's.
 2. An `init` that calls `Register(Info{...})` with its run `Order`, `What` and `Alert` in en
    and pt (`{VAR}` shows a threshold's value), the `Thresholds` it reads, the ones it brings
-   (`Declare`: variable, `vigia.yaml` key under `thresholds:`, default, kind) and its message
+   (`Declare`: variable, `monitora.yaml` key under `thresholds:`, default, kind) and its message
    `Texts` in en and pt.
 3. A `_test.go` that runs `<Type>{}.Run` against the fake target.
 
@@ -124,29 +124,32 @@ crontab and writes to that PostgreSQL. Set aside half an hour.
 - **At least one channel** to hear from it: a Mastodon bot account, a Mattermost incoming
   webhook or an ntfy topic (step 3).
 - **One address behind HTTPS** for the panel (e.g. `monitora.example.org`); the sign-in cookie
-  needs HTTPS. Without a panel the API still works (leave `panel.base_url` out of `vigia.yaml`).
+  needs HTTPS. Without a panel the API still works (leave `panel.base_url` out of `monitora.yaml`).
 - **Docker** with compose on the runner host. `run` uses a linux/amd64 static binary (step 5).
 
 ```sh
 git clone https://gitlab.gutocarvalho.net/open/vigia/monitora.git && cd monitora
-cp .env.example .env                              # serve's secrets: read by docker compose
-cp vigia.yaml.example vigia.yaml                  # every setting: hosts, checks, channels, the panel
-cp auth.yaml.example auth.yaml                    # the panel's sign-in providers
-cp watch.env.example watch.env && chmod 600 watch.env   # run's secrets: database and channel tokens
+cp .env.example .env                              # compose's: database passwords, image, ports
+cp panel.env.example panel.env && chmod 600 panel.env      # serve's secrets (the panel)
+cp worker.env.example worker.env && chmod 600 worker.env   # run's secrets: database and channel tokens
+mkdir -p config
+cp config.example.yaml config/monitora.yaml       # every setting: hosts, checks, channels, the panel
+cp auth.example.yaml config/auth.yaml             # the panel's sign-in providers
 ```
 
-Fill `.env`: each password with `openssl rand -hex 24`, `VIGIA_SECRET` and `VIGIA_AUTH_KEY` with
-`openssl rand -hex 32` (two different values). In `vigia.yaml`, uncomment `panel:` with the
-panel's address in `base_url`, `tokens_file: db/tokens.json` and
-`sign_in: {providers_file: auth.yaml}` (paths are under the container's `/data`). Compose pulls
+Fill `.env`: each password with `openssl rand -hex 24`; `panel.env`: `MONITORA_SECRET` and
+`MONITORA_AUTH_KEY` with `openssl rand -hex 32` (two different values). In `config/monitora.yaml`,
+uncomment `panel:` with the panel's address in `base_url`, `tokens_file: db/tokens.json` and
+`sign_in: {providers_file: /config/auth.yaml}` (relative paths are under the container's `/data`;
+compose mounts `./config` at `/config`, read-only). Compose pulls
 `registry.gutocarvalho.net/images/monitora:latest` unless you set `MONITORA_IMAGE`; in production
 pin the immutable `X.Y.Z-BUILD` tag there (see [Versions](#versions)).
 
 ### 2. The panel's sign-in
 
 The sign-in is goweb's providers file, `auth.yaml` (named by `panel.sign_in.providers_file`;
-[`auth.yaml.example`](auth.yaml.example)). It holds no secret: an OIDC client's id and secret stay
-in `.env` under the names `client_id_env` and `client_secret_env` give. A provider's `id` names
+[`auth.example.yaml`](auth.example.yaml)). It holds no secret: an OIDC client's id and secret stay
+in `panel.env` under the names `client_id_env` and `client_secret_env` give. A provider's `id` names
 people's sessions: never change it once in use.
 
 **Local accounts** (the `local` provider of the example): accounts live in
@@ -166,8 +169,8 @@ provider's `totp_level` up (admin in the example) the person sets up TOTP at the
    redirect URI `https://monitora.example.org/auth/callback`.
 2. Make it send the person's groups in a claim (`roles_claim`, e.g. `groups`).
 3. Add an `oidc` provider to `auth.yaml` (commented in the example): `issuer`, `roles` mapping
-   groups to levels (anyone in no listed group can't sign in), and in `.env`
-   `VIGIA_LOGIN_CLIENT_ID` and `VIGIA_LOGIN_CLIENT_SECRET`.
+   groups to levels (anyone in no listed group can't sign in), and in `panel.env`
+   `MONITORA_LOGIN_CLIENT_ID` and `MONITORA_LOGIN_CLIENT_SECRET`.
 4. Check the issuer answers: `curl -s https://id.example.org/.well-known/openid-configuration`
    shows `"issuer"` equal to `issuer`.
 
@@ -187,8 +190,8 @@ auth:
       type: oidc
       label: Vigia
       issuer: https://central.example.org
-      client_id_env: VIGIA_LOGIN_CLIENT_ID
-      client_secret_env: VIGIA_LOGIN_CLIENT_SECRET
+      client_id_env: MONITORA_LOGIN_CLIENT_ID
+      client_secret_env: MONITORA_LOGIN_CLIENT_SECRET
       scopes: [openid, profile, email]
       roles_claim: "urn:zitadel:iam:org:project:<project id>:roles"
       roles_org: "<the organization's id at Zitadel>"
@@ -202,8 +205,8 @@ straight in; how long that holds is the login policy's check lifetimes at Zitade
 
 ### 3. Notification channels
 
-Their addresses go in `vigia.yaml` (`settings.mastodon`, `settings.ntfy`), their secrets in
-`watch.env`, read only by `run` (`serve` never holds them). Turn on as many as you like; a
+Their addresses go in `monitora.yaml` (`settings.mastodon`, `settings.ntfy`), their secrets in
+`worker.env`, read only by `run` (`serve` never holds them). Turn on as many as you like; a
 channel with an empty token, webhook or topic is off.
 
 **Mastodon DM.** A bot account sends a DM to you:
@@ -211,27 +214,27 @@ channel with an empty token, webhook or topic is off.
    Profile*.
 2. Signed in as the bot, *Preferences → Development → New application*, name `monitora`, only
    the scope `write:statuses`. Open it and copy "Your access token".
-3. In `vigia.yaml`: `settings.mastodon.url: https://example.social` and
-   `settings.mastodon.target: <your handle on that instance>`; in `watch.env`:
-   `MASTODON_TOKEN=<the token>`.
+3. In `monitora.yaml`: `settings.mastodon.url: https://example.social` and
+   `settings.mastodon.target: <your handle on that instance>`; in `worker.env`:
+   `MONITORA_MASTODON_TOKEN=<the token>`.
 
 **Mattermost.** *Integrations → Incoming Webhooks → Add Incoming Webhook*, pick the channel,
-save, copy the URL into `MATTERMOST_WEBHOOK`.
+save, copy the URL into `MONITORA_MATTERMOST_WEBHOOK`.
 
 **ntfy.** Pick a random topic (`openssl rand -hex 12`; on a public server the topic is the
-secret): `settings.ntfy.url` in `vigia.yaml`, `NTFY_TOPIC` in `watch.env`. If your server needs an account, make an access token
-(*Account → Access tokens*, or `ntfy token add <user>` on the server) for `NTFY_TOKEN`. Subscribe
+secret): `settings.ntfy.url` in `monitora.yaml`, `MONITORA_NTFY_TOPIC` in `worker.env`. If your server needs an account, make an access token
+(*Account → Access tokens*, or `ntfy token add <user>` on the server) for `MONITORA_NTFY_TOKEN`. Subscribe
 to the topic in the ntfy app.
 
 | Variable | For | Required | Test (expect) |
 |---|---|---|---|
-| `MASTODON_TOKEN` | the bot's DMs (scope `write:statuses`) | one channel at least | `curl -s -H "Authorization: Bearer $MASTODON_TOKEN" https://example.social/api/v1/accounts/verify_credentials` (the bot's account; 401: wrong token) |
-| `MATTERMOST_WEBHOOK` | the digest in a channel | one channel at least | `curl -s -H 'Content-Type: application/json' -d '{"text":"monitora test"}' $MATTERMOST_WEBHOOK` (`ok`, and the message) |
-| `NTFY_TOPIC`, `NTFY_TOKEN` | one push per event; the token only if the server asks | one channel at least; token optional | `curl -s -H "Authorization: Bearer $NTFY_TOKEN" -d 'monitora test' https://ntfy.example/$NTFY_TOPIC` (JSON with an `id`, and the push) |
-| `VIGIA_KUMA_PUSH_URL` | heartbeat after each run (Uptime Kuma push monitor) | optional | `curl -s "$VIGIA_KUMA_PUSH_URL?status=up&msg=test"` (`{"ok":true}`) |
+| `MONITORA_MASTODON_TOKEN` | the bot's DMs (scope `write:statuses`) | one channel at least | `curl -s -H "Authorization: Bearer $MONITORA_MASTODON_TOKEN" https://example.social/api/v1/accounts/verify_credentials` (the bot's account; 401: wrong token) |
+| `MONITORA_MATTERMOST_WEBHOOK` | the digest in a channel | one channel at least | `curl -s -H 'Content-Type: application/json' -d '{"text":"monitora test"}' $MONITORA_MATTERMOST_WEBHOOK` (`ok`, and the message) |
+| `MONITORA_NTFY_TOPIC`, `MONITORA_NTFY_TOKEN` | one push per event; the token only if the server asks | one channel at least; token optional | `curl -s -H "Authorization: Bearer $MONITORA_NTFY_TOKEN" -d 'monitora test' https://ntfy.example/$MONITORA_NTFY_TOPIC` (JSON with an `id`, and the push) |
+| `MONITORA_KUMA_PUSH_URL` | heartbeat after each run (Uptime Kuma push monitor) | optional | `curl -s "$MONITORA_KUMA_PUSH_URL?status=up&msg=test"` (`{"ok":true}`) |
 | `VIGIA_CENTRAL_TOKEN` | reporting to vigia ([Central platform](#central-platform-vigia)) | optional | `watch.log` has no `vigia central:` line after the next run |
-| `VIGIA_SECRET`, `VIGIA_AUTH_KEY` (`.env`) | the panel's cookies and TOTP secrets | with the panel | `docker compose logs monitora` says "serving the panel" |
-| `VIGIA_LOGIN_CLIENT_SECRET` (`.env`; the name `auth.yaml` gives) | OIDC sign-in | with an `oidc` provider | signing in at `/login` works |
+| `MONITORA_SECRET`, `MONITORA_AUTH_KEY` (`panel.env`) | the panel's cookies and TOTP secrets | with the panel | `docker compose logs monitora` says "serving the panel" |
+| `MONITORA_LOGIN_CLIENT_SECRET` (`panel.env`; the name `auth.yaml` gives) | OIDC sign-in | with an `oidc` provider | signing in at `/login` works |
 
 ### 4. The hosts
 
@@ -249,8 +252,8 @@ EOF
 ssh web-1 true            # answers "yes" once: the key goes to ~/.ssh/known_hosts
 ```
 
-Then list the hosts and checks in `vigia.yaml` (the aliases are your `~/.ssh/config` hosts; see
-[Configuration file](#configuration-file-vigiayaml)). The same file is mounted read-only into
+Then list the hosts and checks in `monitora.yaml` (the aliases are your `~/.ssh/config` hosts; see
+[Configuration file](#configuration-file-monitorayaml)). The same file is mounted read-only into
 `serve`, which shows it in the panel.
 
 ### 5. Start
@@ -262,15 +265,15 @@ curl -s http://127.0.0.1:8080/healthz     # ok
 ```
 
 Point your reverse proxy at `127.0.0.1:8080` for `panel.base_url`, and set the address it
-connects from, as the container sees it, in `panel.trusted_proxies` (`vigia.yaml`, for the API's
+connects from, as the container sees it, in `panel.trusted_proxies` (`monitora.yaml`, for the API's
 failure limit) and in the local provider's `trusted_proxies` (`auth.yaml`); `docker compose
 restart monitora` after. Then:
 1. Make the first account (step 2) and sign in at `/login`.
 2. Open **API** in the menu (`/api-docs`) and make a token (see [API](#api)), or from the
    command line: `docker compose exec monitora /monitora token add my-script --days 90`.
 
-**Schedule `run`.** It runs on the host, from the same directory (`--dir .` reads `vigia.yaml`
-and `watch.env` there). Take the binary out of the same image `serve` runs, or build it with Go 1.26
+**Schedule `run`.** It runs on the host, from the same directory (`--dir .` reads
+`config/monitora.yaml` and `worker.env` there). Take the binary out of the same image `serve` runs, or build it with Go 1.26
 (`CGO_ENABLED=0 go build -o monitora .`). The image is linux/amd64 only: on another
 architecture, build it.
 
@@ -279,11 +282,11 @@ id=$(docker create "${MONITORA_IMAGE:-registry.gutocarvalho.net/images/monitora:
 docker cp "$id":/monitora ./monitora && docker rm "$id"
 ```
 
-In `watch.env`, point it at compose's PostgreSQL (the password is `.env`'s
+In `worker.env`, point it at compose's PostgreSQL (the password is `.env`'s
 `MONITORA_DB_PASSWORD`; the port is `POSTGRES_PORT`, 5432 by default):
 
 ```sh
-VIGIA_DB=postgres://monitora:<MONITORA_DB_PASSWORD>@127.0.0.1:5432/monitora?sslmode=disable
+MONITORA_DB=postgres://monitora:<MONITORA_DB_PASSWORD>@127.0.0.1:5432/monitora?sslmode=disable
 ```
 
 Check, then add the timers (`crontab -e`):
@@ -308,36 +311,39 @@ Change `MONITORA_IMAGE` in `.env` to the new release
 (`registry.gutocarvalho.net/images/monitora:X.Y.Z-BUILD`; see [CHANGELOG](CHANGELOG.md)), run
 `docker compose up -d`, and copy the binary out of the new image again (step 5) for `run`. `run`
 migrates the PostgreSQL tables at its next start; `serve` only reads them. A major version may
-change `vigia.yaml` or `watch.env`: the CHANGELOG says how (3.0 moved every setting into
-`vigia.yaml`; a variable left behind refuses the start and names its key).
+change `monitora.yaml` or `worker.env`: the CHANGELOG says how (3.0 moved every setting into the
+file; 4.0 renamed the variables to `MONITORA_*` and the files to `monitora.yaml` and `worker.env`;
+a name left behind refuses the start and names the new one).
 
 ### Settings
 
-Every setting is in [`vigia.yaml`](vigia.yaml.example) (commented; see
-[Configuration file](#configuration-file-vigiayaml)). The environment, `watch.env` (`run`) and
-`.env` (compose, for `serve`) hold only secrets and where things are
+Every setting is in [`monitora.yaml`](config.example.yaml) (commented; see
+[Configuration file](#configuration-file-monitorayaml)). The environment, `worker.env` (`run`) and
+`panel.env` (`serve`) hold only secrets and where things are
 ([decision 0010](docs/decisions/0010-settings-only-in-vigia-yaml.md)). A variable that was a
-setting before 3.0 (`VIGIA_LANG`, `MASTODON_URL`, `VIGIA_BASE_URL`, `DISK_PCT`...) refuses the
-start of `run`, `serve` and every other command, naming the variable and its key (never the
-value). `watch.env` is plain `KEY=value` lines, read without a shell (anything that needs
+setting (`MONITORA_LANG`, `VIGIA_LANG`, `MASTODON_URL`, `MONITORA_BASE_URL`, `DISK_PCT`...)
+refuses the start of `run`, `serve` and every other command, naming the variable and its key
+(never the value); so does a name 4.0 renamed ([decision 0012](docs/decisions/0012-monitora-names.md):
+`VIGIA_DB`, `VIGIA_SECRET`, `MASTODON_TOKEN`... in `worker.env`, a `watch.env` or a `vigia.yaml`),
+naming the new one. `VIGIA_CENTRAL_TOKEN` keeps its name: it is the same in every app. `worker.env` is plain `KEY=value` lines, read without a shell (anything that needs
 expansion is refused) and wins over the environment.
 
 | Variable | Default | Description |
 |-----|---------|-------------|
-| `MASTODON_TOKEN` | — | the Mastodon bot's token (needs `settings.mastodon.url` and `.target`) |
-| `MATTERMOST_WEBHOOK` | — | incoming webhook, https (off when empty) |
-| `NTFY_TOPIC`, `NTFY_TOKEN` | — | ntfy topic (whoever knows it reads and posts to it) and optional token; needs `settings.ntfy.url` |
-| `VIGIA_KUMA_PUSH_URL` | — | heartbeat after each run (the push URL carries its token) |
+| `MONITORA_MASTODON_TOKEN` | — | the Mastodon bot's token (needs `settings.mastodon.url` and `.target`) |
+| `MONITORA_MATTERMOST_WEBHOOK` | — | incoming webhook, https (off when empty) |
+| `MONITORA_NTFY_TOPIC`, `MONITORA_NTFY_TOKEN` | — | ntfy topic (whoever knows it reads and posts to it) and optional token; needs `settings.ntfy.url` |
+| `MONITORA_KUMA_PUSH_URL` | — | heartbeat after each run (the push URL carries its token) |
 | `VIGIA_CENTRAL_TOKEN` | — | the installation's token at vigia, under the name `settings.vigia_central.token_env` gives (`VIGIA_CENTRAL_*`) |
-| `VIGIA_SECRET`, `VIGIA_AUTH_KEY` | — | 32+ characters each, different: the panel's cookies and TOTP secrets |
-| the providers file's `client_id_env`, `client_secret_env` | — | an OIDC provider's client (e.g. `VIGIA_LOGIN_CLIENT_ID`, `VIGIA_LOGIN_CLIENT_SECRET`) |
-| `VIGIA_DB` | `DIR/state.db` | the state: a SQLite file or a `postgres://` DSN ([decision 0004](docs/decisions/0004-postgresql-state.md)) |
-| `VIGIA_CONFIG` | `DIR/vigia.yaml` | the configuration file ([decision 0005](docs/decisions/0005-vigia-yaml.md)) |
-| `VIGIA_DIR` | the current directory | DIR, when `--dir` is not given (the image sets `/data`) |
-| `VIGIA_LOG` | `DIR/watch.log` | the log (`-` = stderr only; the image sets it) |
-| `VIGIA_LISTEN` | `:8080` | `serve`'s address |
+| `MONITORA_SECRET`, `MONITORA_AUTH_KEY` | — | 32+ characters each, different: the panel's cookies and TOTP secrets |
+| the providers file's `client_id_env`, `client_secret_env` | — | an OIDC provider's client (e.g. `MONITORA_LOGIN_CLIENT_ID`, `MONITORA_LOGIN_CLIENT_SECRET`) |
+| `MONITORA_DB` | `DIR/state.db` | the state: a SQLite file or a `postgres://` DSN ([decision 0004](docs/decisions/0004-postgresql-state.md)) |
+| `MONITORA_CONFIG` | `DIR/config/monitora.yaml`, else `DIR/monitora.yaml` | the configuration file ([decision 0005](docs/decisions/0005-vigia-yaml.md)) |
+| `MONITORA_DIR` | the current directory | DIR, when `--dir` is not given (the image sets `/data`) |
+| `MONITORA_LOG` | `DIR/watch.log` | the log (`-` = stderr only; the image sets it) |
+| `MONITORA_LISTEN` | `:8080` | `serve`'s address |
 
-| Key in `vigia.yaml` | Default | Description |
+| Key in `monitora.yaml` | Default | Description |
 |-----|---------|-------------|
 | `settings.lang` | `en` | `en` or `pt`, for alerts, report and log |
 | `settings.label` | `monitora` | name in the digest header |
@@ -364,7 +370,7 @@ expansion is refused) and wins over the environment.
 | `panel.sign_in.providers_file` | — | goweb's providers file (required with `base_url`): providers, session length, accounts file, TOTP level |
 | `panel.sign_in.sessions_file` | `sessions.json` beside the tokens | sessions ended by sign-out, so a copied cookie stays refused after a restart; must be writable by `serve` |
 
-Relative paths in `vigia.yaml` are under DIR.
+Relative paths in `monitora.yaml` are under DIR.
 
 The image (`registry.gutocarvalho.net/images/monitora`, public) is distroless, runs as nonroot
 (uid 65532) with a read-only filesystem, and runs only `serve`. In compose, `./data/monitora`
@@ -377,35 +383,36 @@ holds `tokens.json` and `users.json`, `./data/postgres` the database.
 ```sh
 # on the runner (outside the infrastructure it watches)
 install -m 0755 monitora-X.Y.Z-BUILD-linux-amd64 ~/bin/monitora     # the CI artifact, or go build
-mkdir -p ~/monitora && cd ~/monitora
-cp watch.env.example watch.env && chmod 600 watch.env         # the channels' secrets
-cp vigia.yaml.example vigia.yaml                              # every setting, hosts and checks
+mkdir -p ~/monitora/config && cd ~/monitora
+cp worker.env.example worker.env && chmod 600 worker.env         # the channels' secrets
+cp config.example.yaml config/monitora.yaml                       # every setting, hosts and checks
 monitora config --dir ~/monitora && monitora report --dir ~/monitora
 crontab -e   # */20 * * * * $HOME/bin/monitora run --dir $HOME/monitora >/dev/null 2>&1
 ```
 
 **`serve` with `docker run`, on SQLite.** Keep the database in its own directory
-(`VIGIA_DB=$HOME/monitora/db/state.db` in `watch.env`), so the container gets it read-write
-(SQLite's WAL needs the -shm file) and nothing else of DIR; run it as the uid that owns the file:
+(`MONITORA_DB=$HOME/monitora/db/state.db` in `worker.env`, and `MONITORA_DB=/data/db/state.db`
+in `db.env`, the container's), so the container gets it read-write (SQLite's WAL needs the -shm
+file) and nothing else of DIR; run it as the uid that owns the file:
 
 ```sh
 docker run -d --name monitora-api --restart unless-stopped --read-only --cap-drop ALL \
   --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
-  -v "$HOME/monitora/db:/data/db" -v "$HOME/monitora/vigia.yaml:/data/vigia.yaml:ro" \
-  -e VIGIA_DB=/data/db/state.db \
+  -v "$HOME/monitora/db:/data/db" -v "$HOME/monitora/config:/config:ro" \
+  -e MONITORA_CONFIG=/config/monitora.yaml --env-file "$HOME/monitora/db.env" \
   -p 127.0.0.1:8080:8080 registry.gutocarvalho.net/images/monitora:X.Y.Z-BUILD
 docker exec monitora-api /monitora token add my-script
 ```
 
-with `panel: {tokens_file: db/tokens.json}` in `vigia.yaml`. For the panel add `base_url` and
-`sign_in.providers_file` there, mount the providers file read-only (`-v auth.yaml:/auth/auth.yaml:ro`,
-its local provider's `users_file` on the writable mount, `/data/db/users.json`) and pass its
-secrets from a file only root reads: `--env-file panel.env` (`VIGIA_SECRET`, `VIGIA_AUTH_KEY`, the
+with `panel: {tokens_file: db/tokens.json}` in `monitora.yaml`. For the panel add `base_url` and
+`sign_in.providers_file: /config/auth.yaml` there (the providers file beside `monitora.yaml`,
+its local provider's `users_file` on the writable mount, `/data/db/users.json`), and pass its
+secrets from a file only root reads: `--env-file panel.env` (`MONITORA_SECRET`, `MONITORA_AUTH_KEY`, the
 OIDC client's). The sessions ended by sign-out go beside the tokens, here `/data/db/sessions.json`. With SQLite
 a "Run now" from the panel needs the database file read-write in the container.
 
-**Kubernetes.** Run the image as a Deployment with one replica: `vigia.yaml` in a ConfigMap
-mounted at `/data/vigia.yaml`, the panel's secrets and `VIGIA_DB` (a PostgreSQL you provide) in a
+**Kubernetes.** Run the image as a Deployment with one replica: `monitora.yaml` and `auth.yaml`
+in a ConfigMap mounted at `/config` (`MONITORA_CONFIG=/config/monitora.yaml`), the panel's secrets and `MONITORA_DB` (a PostgreSQL you provide) in a
 Secret through `envFrom`, a small volume at `/data/db` for `tokens.json` and `users.json`, and your
 ingress terminating TLS. `run` stays on a host with the SSH keys, pointed at the same database.
 
@@ -458,7 +465,7 @@ the panel on (`panel.base_url`).
 | `GET /api/v1/problems` | What is not OK now: ALERTING first, then PENDING, with any ack |
 | `GET /api/v1/states?host=&check=&state=&limit=&offset=` | Every stored key (host + check + subject), with `total` |
 | `GET /api/v1/checks` | The built-in checks and the declared ones (URLs without user, password or query) |
-| `GET /api/v1/acks` | The acks active now (`read_only` for those in `vigia.yaml`) |
+| `GET /api/v1/acks` | The acks active now (`read_only` for those in `monitora.yaml`) |
 | `GET /api/v1/config` | Where the configuration comes from, and where runs notify (never a token) |
 | `POST /api/v1/acks` | `acks:write`. Ack a stored key: `{"key", "mode", "for"}`; `mode` is `mute` (default), `daily`, `weekly`, `hourly` or seconds, `for` e.g. `7d` (empty: until removed) |
 | `DELETE /api/v1/acks/{key}` | `acks:write`. Remove a database ack |
@@ -478,7 +485,7 @@ under `/api/` answers a JSON 404 (405 for a wrong method), after the token check
 | 403 | `forbidden` | The token lacks the scope (`read`, `acks:write`, `runs:write`) |
 | 404 | `not_found` | No such route, or no such key in the state |
 | 405 | `method_not_allowed` | The route exists with another method (`Allow` says which) |
-| 409 | `read_only` | The ack is in `vigia.yaml`: change the file |
+| 409 | `read_only` | The ack is in `monitora.yaml`: change the file |
 | 429 | `too_many_attempts` | Too many bad tokens from one address |
 | 429 | `too_soon` | A requested run finished less than 5 minutes ago |
 | 500 | `internal` | Logged by monitora; the answer carries no detail |
@@ -514,18 +521,18 @@ monitora ack <label> <check> <subject> [mute|daily|weekly|hourly|<sec>] [<Nd|Nh|
 monitora unack <label> <check> <subject>
 monitora acks                 # list the acks
 monitora import               # import the bash version's state/ and acks/
-monitora import-sqlite <file> # copy a SQLite state.db into the empty PostgreSQL of $VIGIA_DB
-monitora config               # validate vigia.yaml, watch.env and the ssh config (prints no secret)
+monitora import-sqlite <file> # copy a SQLite state.db into the empty PostgreSQL of $MONITORA_DB
+monitora config               # validate monitora.yaml, worker.env and the ssh config (prints no secret)
 monitora serve                # the API (and, with panel.base_url, the panel)
 monitora token add|list|revoke   # the API's tokens
 monitora user add|list|...       # the panel's local accounts
 monitora version
 ```
 
-Every command takes `--dir DIR` (default `$VIGIA_DIR`, else the current directory): the directory
-with `vigia.yaml`, `watch.env` and `state.db`.
+Every command takes `--dir DIR` (default `$MONITORA_DIR`, else the current directory): the directory
+with `monitora.yaml`, `worker.env` and `state.db`.
 
-Every command refuses a directory without `vigia.yaml`. `run` takes a
+Every command refuses a directory without `monitora.yaml`. `run` takes a
 single-instance lock (`DIR/.lock`, the same file the bash version used) and does nothing inside
 the quiet window (`settings.quiet`). `--dry-run` still updates the state, as the bash
 `--dry-run` did: run it against a copy when comparing. `report` is read-only: run it from
@@ -560,39 +567,39 @@ An acked alert does not send its first message; `mute` also swallows the recover
 **clears itself** when the alert recovers (the next break is news again) or when it expires. The
 panel and the API ack the same way.
 
-## Configuration file (`vigia.yaml`)
+## Configuration file (`monitora.yaml`)
 
 One file holds every setting, the thresholds, profiles, hosts, checks, permanent acks and
 `serve`'s panel ([decision 0005](docs/decisions/0005-vigia-yaml.md); since 3.0 the only place for
 a setting, [decision 0010](docs/decisions/0010-settings-only-in-vigia-yaml.md)); a pipeline can
-write it. Copy [`vigia.yaml.example`](vigia.yaml.example) to `vigia.yaml` (gitignored), then:
+write it. Copy [`config.example.yaml`](config.example.yaml) to `config/monitora.yaml` under DIR (gitignored), then:
 
 ```sh
 monitora config --dir DIR      # the file, its digest, hosts, checks and which channels are on
 ```
 
-- Secrets stay in `watch.env` or the environment, with where things are (`VIGIA_DB`,
-  `VIGIA_CONFIG`, `VIGIA_DIR`, `VIGIA_LOG`, `VIGIA_LISTEN`); an unknown key in the file is refused.
+- Secrets stay in `worker.env` or the environment, with where things are (`MONITORA_DB`,
+  `MONITORA_CONFIG`, `MONITORA_DIR`, `MONITORA_LOG`, `MONITORA_LISTEN`); an unknown key in the file is refused.
 - Acks in the file are permanent and read-only: a recovery does not clear them and
-  `ack`/`unack` refuse them (`monitora acks` marks them `(vigia.yaml)`). Acks from the CLI stay in
+  `ack`/`unack` refuse them (`monitora acks` marks them `(monitora.yaml)`). Acks from the CLI stay in
   the database, editable.
 - A broken file does not stop the watch: `run` goes on with the last file it accepted
-  (`DIR/.vigia.yaml.lastgood`) and alerts "vigia.yaml refused", every 6 hours until it is fixed;
-  the reason is in the log. With no good copy (or a setting left in `watch.env`) the run does not
+  (`DIR/.monitora.yaml.lastgood`) and alerts "monitora.yaml refused", every 6 hours until it is fixed;
+  the reason is in the log. With no good copy (or a setting left in `worker.env`) the run does not
   happen, but it alerts, through the channels whose addresses can still be read from the file,
   and the heartbeat goes down.
 - `serve` re-reads the file on each request; `GET /api/v1/config` shows its digest.
 
 **From 2.x.** 3.0 no longer reads `hosts.list`, `profiles.d/` or `checks.toml`, nor settings
 from the environment. Still on the old files: run monitora 2.9's `monitora config import --dir DIR`
-first. Then move what 3.0 names at its start into `vigia.yaml` (for example
+first. Then move what monitora names at its start into `monitora.yaml` (for example
 `MASTODON_URL` → `settings.mastodon.url`, `VIGIA_BASE_URL` → `panel.base_url`,
 `VIGIA_AUTH_CONFIG` → `panel.sign_in.providers_file`, `VIGIA_TOKENS` → `panel.tokens_file`) and
 the `VIGIA_AUTH=...` sign-in variables into a providers file.
 
 ## Inventory and profiles
 
-The `hosts:` of `vigia.yaml`: `alias`, optional `label` and `profile`.
+The `hosts:` of `monitora.yaml`: `alias`, optional `label` and `profile`.
 
 - `local`: the runner itself (its label is `hostname -s` unless given).
 - `<ssh-alias>`: resolved from `~/.ssh/config` (direct, or through a `ProxyJump`).
@@ -614,8 +621,8 @@ hosts:
 
 ## Declared checks
 
-Site-specific checks are configuration, not code: the `checks:` of `vigia.yaml` (every type with
-its fields and placeholders in [`vigia.yaml.example`](vigia.yaml.example)). Each check has a `name` (the CHECK column), a `type`, the `hosts` it runs on
+Site-specific checks are configuration, not code: the `checks:` of `monitora.yaml` (every type with
+its fields and placeholders in [`config.example.yaml`](config.example.yaml)). Each check has a `name` (the CHECK column), a `type`, the `hosts` it runs on
 (label or alias, `local`, `*`) and optional `ok`/`bad` message templates:
 
 | type | measures | on |
@@ -659,7 +666,7 @@ Checks run after the built-ins, in file order.
 - Measured text is made harmless before it is sent: "@" gets a zero-width space (no mention
   but `MASTODON_TARGET`), Mattermost text has `<`, `>`, `&` escaped, control characters are
   dropped, and HTTP checks never show a URL's userinfo or query string.
-- **Heartbeat**: with `VIGIA_KUMA_PUSH_URL`, every run (and every skipped run in the quiet window)
+- **Heartbeat**: with `MONITORA_KUMA_PUSH_URL`, every run (and every skipped run in the quiet window)
   pings an Uptime Kuma push monitor, `down` when a notification failed. Set the monitor's
   interval above the timer's period.
 
@@ -669,11 +676,11 @@ With `panel.base_url` set, `serve` also has a panel ([decision 0006](docs/decisi
 in pt and en, in the look of the family (open/base/ui): the overview (tiles, the last run, the
 problems), hosts, states with filters, acks, checks, where the configuration comes from and,
 read only, where runs notify (each `run` records its channels on or off and their server, never a
-token, a webhook path or a topic: `serve` has no `watch.env` to read them from). Sign-in is
+token, a webhook path or a topic: `serve` has no `worker.env` to read them from). Sign-in is
 goweb's ([Install, step 2](#2-the-panels-sign-in)).
 
 Editors ack a problem (mode and how long), remove a database ack and press **Run now**. What
-`vigia.yaml` holds is shown locked. **API** in the menu (`/api-docs`) documents every route and,
+`monitora.yaml` holds is shown locked. **API** in the menu (`/api-docs`) documents every route and,
 signed in, makes your own read token.
 
 "Run now" is a request in the database; the runner host answers it with the minute timer
@@ -681,7 +688,7 @@ signed in, makes your own read token.
 window; the regular timer keeps it. With PostgreSQL both sides share the request; with SQLite,
 the container needs the database file read-write.
 
-`serve` never takes the lock, measures or sends, and needs no `watch.env`. Without the panel it
+`serve` never takes the lock, measures or sends, and needs no `worker.env`. Without the panel it
 holds no secret and only reads (a SQLite file per request; one read-only pool on PostgreSQL).
 Plain HTTP on a private network: other apps reach it by container name; anything that crosses
 hosts goes through your edge with TLS.
@@ -700,7 +707,7 @@ reaches into the network.
 settings:
   vigia_central:
     url: https://vigia.example
-    token_env: VIGIA_CENTRAL_TOKEN   # the variable with the installation's token, in watch.env
+    token_env: VIGIA_CENTRAL_TOKEN   # the variable with the installation's token, in worker.env
   instance: monitora (main)          # how vigia names this installation (default: the host name)
 ```
 
@@ -713,35 +720,35 @@ with the next run. Errors are logged and never fail a run.
 
 monitora is the Go port of the original Bash script (1.x): the same state machine and the same
 messages. The Bash files stay in the repository as the oracle the state-machine tests run
-against. 3.0 reads only `vigia.yaml`: convert the bash version's `hosts.list`, `profiles.d/` and
-`watch.env` with monitora 2.9's `config import` (see [Configuration file](#configuration-file-vigiayaml)),
+against. monitora reads only `monitora.yaml`: convert the bash version's `hosts.list`, `profiles.d/` and
+`watch.env` with monitora 2.9's `config import` (see [Configuration file](#configuration-file-monitorayaml)),
 and declare what `checks.d/4x-*.sh` did under `checks:`.
 
 Same directory. Never run both in notifying mode.
 
 ```sh
-cd ~/watch                                      # the bash version's directory, now with vigia.yaml
+cd ~/watch                                      # the bash version's directory, now with config/monitora.yaml
 monitora config --dir .                            # every file reads cleanly
 monitora import --dir .                            # state/ and acks/ → state.db (they stay as they were)
 monitora run --dir . --dry-run                     # against a copy, to see the digest
 crontab -e                                      # swap watch.sh for: monitora run --dir ...
 ```
 
-To keep the old texts, set `settings.lang: pt` and `settings.label: <old name>` in `vigia.yaml`.
+To keep the old texts, set `settings.lang: pt` and `settings.label: <old name>` in `monitora.yaml`.
 
 **Moving the state to PostgreSQL** ([decision 0004](docs/decisions/0004-postgresql-state.md)):
 an empty database, then, with the timer off:
 
 ```sh
 cp state.db /tmp/state-before.db && monitora report --dir . > /tmp/before.txt
-# watch.env wins over the environment: set VIGIA_DB=postgres://monitora:...@127.0.0.1:5432/monitora there
+# worker.env wins over the environment: set MONITORA_DB=postgres://monitora:...@127.0.0.1:5432/monitora there
 monitora import-sqlite --dir . /tmp/state-before.db
 monitora report --dir . | diff /tmp/before.txt -     # the same table
 ```
 
 If the database stops answering, `run` sends "state database unreachable" (every 6 hours while
 it lasts, then a recovery) and the heartbeat goes down: watch the watcher with
-`VIGIA_KUMA_PUSH_URL`.
+`MONITORA_KUMA_PUSH_URL`.
 
 ## Architecture
 
@@ -752,7 +759,7 @@ compares with the last state, and speaks only on a change.
 **How a run works.**
 
 1. Takes the run lock (`DIR/.lock`), so two runs never overlap.
-2. Reads `vigia.yaml` (every setting) and `watch.env` (secrets).
+2. Reads `monitora.yaml` (every setting) and `worker.env` (secrets).
 3. Opens one SSH connection per host (in parallel, Proxmox guests one at a time per node) and
    runs the built-in checks (reach, disk and inodes, memory, load) and the declared ones (unit,
    port, http, dig, cert).
@@ -768,10 +775,10 @@ compares with the last state, and speaks only on a change.
 |---|---|---|
 | CLI, lock, log | `main.go` | `DIR/watch.log`, `DIR/.lock` |
 | API and panel | `serve.go`, `panel.go`, `actions.go` | `tokens.json`, `users.json`; reads the state |
-| Configuration | `internal/config`, `internal/vfile` | `vigia.yaml`; `watch.env` (secrets, read as `KEY=value`, no shell) |
-| Inventory | `internal/inventory` | `vigia.yaml`'s hosts |
+| Configuration | `internal/config`, `internal/vfile` | `monitora.yaml`; `worker.env` (secrets, read as `KEY=value`, no shell) |
+| Inventory | `internal/inventory` | `monitora.yaml`'s hosts |
 | SSH and Proxmox guard | `internal/remote` | `~/.ssh/config`, `~/.ssh/known_hosts` (read only) |
-| Checks | `internal/checks` | `vigia.yaml`'s checks (site-specific, not versioned) |
+| Checks | `internal/checks` | `monitora.yaml`'s checks (site-specific, not versioned) |
 | State and acks | `internal/state` | PostgreSQL or `DIR/state.db` (SQLite); `DIR/.store-down` while the database is down |
 | Collection and report | `internal/sweep` | none |
 | Alerts | `internal/alert` | sent through open/gcn/goweb `notify` |
@@ -816,9 +823,11 @@ account), also tagged `X.Y.Z` and `latest`; pin the `X.Y.Z-BUILD` tag in product
 a linux/amd64 binary of `run` as an artifact. What changed in each one: [CHANGELOG](CHANGELOG.md).
 
 **Formerly vigia.** Since 2.6.0 the project is called monitora; "vigia" is now the name of the
-family and of its central dashboard. The binary and the image are `monitora`; the settings keep
-their names (`VIGIA_*` secrets, `vigia.yaml`), so an existing install only changes the binary's
-path and the image.
+family and of its central dashboard. The binary and the image are `monitora`. Until 3.x the
+variables and files kept the old name (`VIGIA_*`, `vigia.yaml`, `watch.env`); 4.0 renamed them
+(`MONITORA_*`, `monitora.yaml`, `worker.env`; [decision 0012](docs/decisions/0012-monitora-names.md),
+the CHANGELOG's 4.0 says how), keeping what accounts, sessions, tokens and the state depend on:
+the `vigia_` token prefix, the `__Host-vigia` and `vigia_lang` cookies, the files and the database.
 
 ## License
 

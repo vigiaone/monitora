@@ -53,7 +53,7 @@ func TestRegisteredContract(t *testing.T) {
 		}
 		for _, v := range i.Thresholds {
 			if config.ThresholdDefault(v) == "" || config.ThresholdKey(v) == "" {
-				t.Errorf("%s: threshold %s has no default or no vigia.yaml key", n, v)
+				t.Errorf("%s: threshold %s has no default or no monitora.yaml key", n, v)
 			}
 		}
 		for k := range i.Texts {

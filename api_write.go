@@ -44,7 +44,7 @@ func (s *server) writeFail(w http.ResponseWriter, err error) {
 	case errors.Is(err, errTooSoon):
 		api.Error(w, http.StatusTooManyRequests, "too_soon", "a requested run finished less than 5 minutes ago")
 	case errors.Is(err, errFromFile):
-		api.Error(w, http.StatusConflict, "read_only", "the ack is in vigia.yaml: change the file")
+		api.Error(w, http.StatusConflict, "read_only", "the ack is in monitora.yaml: change the file")
 	default:
 		s.fail(w, "write", err)
 	}

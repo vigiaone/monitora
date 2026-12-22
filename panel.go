@@ -92,7 +92,7 @@ type page struct {
 	Data                        any
 }
 
-// language: ?lang= (kept in a cookie), the cookie, Accept-Language, then VIGIA_LANG.
+// language: ?lang= (kept in a cookie), the cookie, Accept-Language, then MONITORA_LANG.
 func (s *server) language(w http.ResponseWriter, r *http.Request) string {
 	if l := r.URL.Query().Get("lang"); panelT[l] != nil {
 		http.SetCookie(w, &http.Cookie{Name: langCookie, Value: l, Path: "/", MaxAge: 365 * 24 * 3600,
@@ -590,7 +590,7 @@ func dbKind(target string) string {
 // scopes (acks:write, runs:write) stay on the command line.
 func (s *server) pageAPIDocs(w http.ResponseWriter, r *http.Request) {
 	p := s.newPage(w, r)
-	T, base := p.T, strings.TrimRight(s.app.cfg.Get("VIGIA_BASE_URL"), "/")
+	T, base := p.T, strings.TrimRight(s.app.cfg.Get("MONITORA_BASE_URL"), "/")
 	o := apidocs.Options{App: "monitora", Kicker: "gutocarvalho.net · monitora", BaseURL: base, Lang: p.Lang, Lede: T["api_lede"], Rule: T["api_rule"],
 		Scopes: []apidocs.Def{{Name: "read", What: T["api_scope_read"]}, {Name: scopeAcks, What: T["api_scope_acks"]}, {Name: scopeRuns, What: T["api_scope_runs"]}},
 		Examples: []apidocs.Example{

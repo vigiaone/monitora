@@ -174,7 +174,7 @@ func TestReach(t *testing.T) {
 }
 
 // specsFromTOML reads fixtures written in the old checks.toml form (tests only: since 3.0 the
-// checks live in vigia.yaml, whose unknown keys confkit refuses).
+// checks live in monitora.yaml, whose unknown keys confkit refuses).
 func specsFromTOML(body string) ([]Check, error) {
 	var raw struct {
 		Check []map[string]any `toml:"check"`

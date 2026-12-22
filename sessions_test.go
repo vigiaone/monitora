@@ -51,7 +51,7 @@ func TestLogoutEndsTheSession(t *testing.T) {
 }
 
 // TestSessionsFileBesideTokens: in the container DIR is read-only and only the tokens'
-// mount is writable, so the default sessions file follows VIGIA_TOKENS.
+// mount is writable, so the default sessions file follows MONITORA_TOKENS.
 func TestSessionsFileBesideTokens(t *testing.T) {
 	if got := sessionsFile("/data/db/tokens.json"); got != "/data/db/sessions.json" {
 		t.Fatalf("sessions file: %q", got)

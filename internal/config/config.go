@@ -1,9 +1,10 @@
-// Package config reads monitora's settings (3.0): every setting comes from vigia.yaml (the
-// overlay vfile builds), and the environment and watch.env hold only secrets and where things
-// are (VIGIA_DB, VIGIA_CONFIG, VIGIA_DIR, VIGIA_LOG, VIGIA_LISTEN). A former setting still set
-// there refuses the start, naming the variable and its key, never the value. watch.env is a
-// shell-style KEY=value file (it wins over the environment, as when bash sourced it); anything
-// that would need a shell to evaluate is rejected, never guessed.
+// Package config reads monitora's settings: every setting comes from monitora.yaml (the
+// overlay vfile builds), and the environment and worker.env hold only secrets and where things
+// are (MONITORA_DB, MONITORA_CONFIG, MONITORA_DIR, MONITORA_LOG, MONITORA_LISTEN). A former
+// setting still set there refuses the start, naming the variable and its key, never the value;
+// so does a variable 4.0 renamed (VIGIA_DB, MASTODON_TOKEN...: Renamed), naming the new name.
+// worker.env is a shell-style KEY=value file (it wins over the environment, as when bash
+// sourced it); anything that would need a shell to evaluate is rejected, never guessed.
 package config
 
 import (
@@ -19,8 +20,37 @@ import (
 	"time"
 )
 
-// EnvFile is the secrets file in monitora's directory (it wins over the environment).
-const EnvFile = "watch.env"
+// EnvFile is the runner's secrets file in monitora's directory (it wins over the environment).
+const EnvFile = "worker.env"
+
+// OldEnvFile is EnvFile's name before 4.0: one still in the directory refuses the start.
+const OldEnvFile = "watch.env"
+
+// Renamed are the variables 4.0 renamed (decision 0012): monitora's own prefix is MONITORA_,
+// the channel secrets took it too. VIGIA_CENTRAL_TOKEN, the central platform's token, keeps its
+// name: it is the same in every app. An old name refuses the start, naming the new one, never
+// the value. A VIGIA_* old name is refused wherever it is set; an unprefixed one only in the
+// env file, since other tools may have their own MASTODON_TOKEN in a shell.
+var Renamed = []struct{ Old, New string }{
+	{"VIGIA_DB", "MONITORA_DB"}, {"VIGIA_CONFIG", "MONITORA_CONFIG"}, {"VIGIA_DIR", "MONITORA_DIR"},
+	{"VIGIA_LOG", "MONITORA_LOG"}, {"VIGIA_LISTEN", "MONITORA_LISTEN"},
+	{"VIGIA_SECRET", "MONITORA_SECRET"}, {"VIGIA_AUTH_KEY", "MONITORA_AUTH_KEY"},
+	{"VIGIA_KUMA_PUSH_URL", "MONITORA_KUMA_PUSH_URL"},
+	{"VIGIA_LOGIN_CLIENT_ID", "MONITORA_LOGIN_CLIENT_ID"}, {"VIGIA_LOGIN_CLIENT_SECRET", "MONITORA_LOGIN_CLIENT_SECRET"},
+	{"MASTODON_TOKEN", "MONITORA_MASTODON_TOKEN"}, {"MATTERMOST_WEBHOOK", "MONITORA_MATTERMOST_WEBHOOK"},
+	{"NTFY_TOPIC", "MONITORA_NTFY_TOPIC"}, {"NTFY_TOKEN", "MONITORA_NTFY_TOKEN"},
+}
+
+var renamedTo = func() map[string]string {
+	m := make(map[string]string, len(Renamed))
+	for _, r := range Renamed {
+		m[r.Old] = r.New
+	}
+	return m
+}()
+
+// RenamedTo returns the 4.0 name of a variable 4.0 renamed, or "".
+func RenamedTo(old string) string { return renamedTo[old] }
 
 // Tunables are the per-host thresholds a profile may change. Raw keeps the text as written
 // (the alert messages print it verbatim, as bash did).
@@ -43,46 +73,58 @@ var tunableDefaults = map[string]string{
 	"LOAD_FACTOR": "1.0", "REACH_MIN_DURATION": "0", "RENOTIFY": "21600",
 }
 
-// Moved lists every setting the environment or watch.env could hold before 3.0, with where it
-// lives now. The variable names stay the settings' names inside monitora (vfile maps the
-// file's keys onto them, Get reads them), but only vigia.yaml may set them: one of them in the
-// environment or watch.env refuses the start.
+// Moved lists every setting the environment or the env file could hold before 3.0, with where
+// it lives now. The variable names stay the settings' names inside monitora (vfile maps the
+// file's keys onto them, Get reads them), but only monitora.yaml may set them: one of them in
+// the environment or worker.env refuses the start. Each MONITORA_* entry also stands for its
+// VIGIA_* name, the one 3.x refused (added by init).
 var Moved = []struct{ Var, Key string }{
-	{"VIGIA_LANG", "settings.lang"}, {"WATCH_LABEL", "settings.label"},
-	{"VIGIA_PARALLEL", "settings.parallel"}, {"VIGIA_GC_RUNS", "settings.gc_runs"},
-	{"VIGIA_LATE_MINUTES", "settings.late_minutes"},
+	{"MONITORA_LANG", "settings.lang"}, {"WATCH_LABEL", "settings.label"},
+	{"MONITORA_PARALLEL", "settings.parallel"}, {"MONITORA_GC_RUNS", "settings.gc_runs"},
+	{"MONITORA_LATE_MINUTES", "settings.late_minutes"},
 	{"QUIET_START", "settings.quiet.from"}, {"QUIET_END", "settings.quiet.to"},
 	{"SSH_TIMEOUT", "settings.timeouts.ssh"}, {"RUN_TIMEOUT", "settings.timeouts.run"},
 	{"PVE_PROBE_TIMEOUT", "settings.timeouts.pve_probe"}, {"PVE_EXEC_TIMEOUT", "settings.timeouts.pve_exec"},
 	{"PVE_LOCK_WAIT", "settings.timeouts.pve_lock_wait"},
-	{"VIGIA_SSH_CONFIG", "settings.ssh.config"}, {"VIGIA_KNOWN_HOSTS", "settings.ssh.known_hosts"},
+	{"MONITORA_SSH_CONFIG", "settings.ssh.config"}, {"MONITORA_KNOWN_HOSTS", "settings.ssh.known_hosts"},
 	{"MASTODON_URL", "settings.mastodon.url"}, {"MASTODON_TARGET", "settings.mastodon.target"},
 	{"MASTODON_MAX_CHARS", "settings.mastodon.max_chars"}, {"NTFY_URL", "settings.ntfy.url"},
-	{"VIGIA_CENTRAL_URL", "settings.vigia_central.url"}, {"VIGIA_CENTRAL_TOKEN_ENV", "settings.vigia_central.token_env"},
-	{"VIGIA_INSTANCE_NAME", "settings.instance"},
+	{"MONITORA_CENTRAL_URL", "settings.vigia_central.url"}, {"MONITORA_CENTRAL_TOKEN_ENV", "settings.vigia_central.token_env"},
+	{"MONITORA_INSTANCE_NAME", "settings.instance"},
 	{"DISK_PCT", "thresholds.disk_pct"}, {"DISK_INODE_PCT", "thresholds.disk_inode_pct"},
 	{"MEM_PCT", "thresholds.mem_pct"}, {"MEM_MIN_DURATION", "thresholds.mem_min_duration"},
 	{"LOAD_FACTOR", "thresholds.load_factor"}, {"REACH_MIN_DURATION", "thresholds.reach_min_duration"},
 	{"RENOTIFY", "thresholds.renotify"},
-	{"VIGIA_BASE_URL", "panel.base_url"}, {"VIGIA_AUTH_CONFIG", "panel.sign_in.providers_file"},
-	{"VIGIA_SESSIONS_FILE", "panel.sign_in.sessions_file"}, {"VIGIA_TOKENS", "panel.tokens_file"},
-	{"VIGIA_TRUSTED_PROXIES", "panel.trusted_proxies"},
+	{"MONITORA_BASE_URL", "panel.base_url"}, {"MONITORA_AUTH_CONFIG", "panel.sign_in.providers_file"},
+	{"MONITORA_SESSIONS_FILE", "panel.sign_in.sessions_file"}, {"MONITORA_TOKENS", "panel.tokens_file"},
+	{"MONITORA_TRUSTED_PROXIES", "panel.trusted_proxies"},
 	// gone, not moved: their place is named instead of a key
-	{"WATCH_HOSTS", "hosts in vigia.yaml"}, {"VIGIA_CHECKS", "checks in vigia.yaml"},
-	{"VIGIA_SESSION_TTL", "auth.session_ttl in the providers file"},
-	{"VIGIA_AUTH", "the providers file (panel.sign_in.providers_file)"},
-	{"VIGIA_ROLES", "the providers file (panel.sign_in.providers_file)"},
-	{"VIGIA_GLOBAL_ADMINS", "auth.global_admins in the providers file"},
-	{"VIGIA_USERS_FILE", "users_file of the local provider in the providers file"},
-	{"VIGIA_TOTP_LEVEL", "totp_level of the local provider in the providers file"},
-	{"VIGIA_INSTANCE", "the providers file (panel.sign_in.providers_file)"},
-	{"VIGIA_OIDC_ISSUER", "the providers file (panel.sign_in.providers_file)"},
-	{"VIGIA_OIDC_SCOPES", "the providers file (panel.sign_in.providers_file)"},
-	{"VIGIA_OIDC_ROLES_CLAIM", "the providers file (panel.sign_in.providers_file)"},
-	{"VIGIA_OIDC_ORG_ROLES_CLAIM", "the providers file (panel.sign_in.providers_file)"},
-	{"VIGIA_OIDC_ROLES_ORG", "the providers file (panel.sign_in.providers_file)"},
-	{"VIGIA_OIDC_END_SESSION", "the providers file (panel.sign_in.providers_file)"},
-	{"VIGIA_OIDC_PROMPT", "the providers file (panel.sign_in.providers_file)"},
+	{"WATCH_HOSTS", "hosts in monitora.yaml"}, {"MONITORA_CHECKS", "checks in monitora.yaml"},
+	{"MONITORA_SESSION_TTL", "auth.session_ttl in the providers file"},
+	{"MONITORA_AUTH", "the providers file (panel.sign_in.providers_file)"},
+	{"MONITORA_ROLES", "the providers file (panel.sign_in.providers_file)"},
+	{"MONITORA_GLOBAL_ADMINS", "auth.global_admins in the providers file"},
+	{"MONITORA_USERS_FILE", "users_file of the local provider in the providers file"},
+	{"MONITORA_TOTP_LEVEL", "totp_level of the local provider in the providers file"},
+	{"MONITORA_INSTANCE", "the providers file (panel.sign_in.providers_file)"},
+	{"MONITORA_OIDC_ISSUER", "the providers file (panel.sign_in.providers_file)"},
+	{"MONITORA_OIDC_SCOPES", "the providers file (panel.sign_in.providers_file)"},
+	{"MONITORA_OIDC_ROLES_CLAIM", "the providers file (panel.sign_in.providers_file)"},
+	{"MONITORA_OIDC_ORG_ROLES_CLAIM", "the providers file (panel.sign_in.providers_file)"},
+	{"MONITORA_OIDC_ROLES_ORG", "the providers file (panel.sign_in.providers_file)"},
+	{"MONITORA_OIDC_END_SESSION", "the providers file (panel.sign_in.providers_file)"},
+	{"MONITORA_OIDC_PROMPT", "the providers file (panel.sign_in.providers_file)"},
+}
+
+func init() {
+	for _, mv := range Moved {
+		if rest, ok := strings.CutPrefix(mv.Var, "MONITORA_"); ok {
+			Moved = append(Moved, struct{ Var, Key string }{"VIGIA_" + rest, mv.Key})
+		}
+	}
+	for _, mv := range Moved {
+		movedKey[mv.Var] = mv.Key
+	}
 }
 
 var movedKey = func() map[string]string {
@@ -93,7 +135,7 @@ var movedKey = func() map[string]string {
 	return m
 }()
 
-// Key is where a setting is written (its vigia.yaml key), or the name itself.
+// Key is where a setting is written (its monitora.yaml key), or the name itself.
 func Key(name string) string {
 	if k, ok := movedKey[name]; ok {
 		return k
@@ -102,13 +144,13 @@ func Key(name string) string {
 }
 
 // paths are the settings that name a file: a relative one is under DIR.
-var paths = []string{"VIGIA_TOKENS", "VIGIA_SESSIONS_FILE", "VIGIA_AUTH_CONFIG", "VIGIA_SSH_CONFIG"}
+var paths = []string{"MONITORA_TOKENS", "MONITORA_SESSIONS_FILE", "MONITORA_AUTH_CONFIG", "MONITORA_SSH_CONFIG"}
 
 // Config is everything a run needs.
 type Config struct {
-	Dir       string // base directory (watch.env, vigia.yaml, state.db)
-	DB        string // VIGIA_DB or <dir>/state.db
-	LogFile   string // VIGIA_LOG or <dir>/watch.log ("-" = stderr only)
+	Dir       string // base directory (worker.env, monitora.yaml, state.db)
+	DB        string // MONITORA_DB or <dir>/state.db
+	LogFile   string // MONITORA_LOG or <dir>/watch.log ("-" = stderr only)
 	Lang      string // settings.lang: en (default) or pt
 	Label     string // settings.label: name in the digest header and ntfy titles
 	Base      Tunables
@@ -134,17 +176,17 @@ type Config struct {
 	NtfyURL          string
 	NtfyTopic        string // secret: whoever knows a topic can read and post to it
 	NtfyToken        string // secret
-	KumaPushURL      string // VIGIA_KUMA_PUSH_URL, secret: heartbeat at the end of each run (off when empty)
+	KumaPushURL      string // MONITORA_KUMA_PUSH_URL, secret: heartbeat at the end of each run (off when empty)
 
 	// The central platform (vigia, goweb/report): after each run the state goes there too.
 	// CentralURL, CentralTokenEnv and Instance, in report.go.
 	Reporting // remove this line with report.go
 
-	Listen   string // VIGIA_LISTEN: serve's address (default :8080)
+	Listen   string // MONITORA_LISTEN: serve's address (default :8080)
 	Tokens   string // panel.tokens_file or <dir>/tokens.json: the API's tokens
 	LateMins int    // settings.late_minutes: serve's health degrades when the last run is older (default 45)
 
-	yamlProfiles map[string]map[string]string // from vigia.yaml
+	yamlProfiles map[string]map[string]string // from monitora.yaml
 }
 
 func overlayProfiles(ov *Overlay) map[string]map[string]string {
@@ -158,22 +200,22 @@ func overlayProfiles(ov *Overlay) map[string]map[string]string {
 // after the others are checked; an error joins the others'.
 var loads []func(c *Config, get func(k, def string) string) error
 
-// Get returns a setting as read (a secret from the environment or watch.env, any other from
-// vigia.yaml), or "".
+// Get returns a setting as read (a secret from the environment or worker.env, any other from
+// monitora.yaml), or "".
 func (c *Config) Get(k string) string { return c.vars[k] }
 
-// Overlay is what vigia.yaml sets (decision 0005): the settings, by their variable names, and
+// Overlay is what monitora.yaml sets (decision 0005): the settings, by their variable names, and
 // the profiles (name → threshold variables).
 type Overlay struct {
 	Vars     map[string]string
 	Profiles map[string]map[string]string
 }
 
-// Load reads <dir>/watch.env over the environment, with no vigia.yaml.
+// Load reads <dir>/worker.env over the environment, with no monitora.yaml.
 func Load(dir string, environ []string) (*Config, error) { return LoadWith(dir, environ, nil) }
 
-// LoadWith reads the secrets (environment < watch.env) and vigia.yaml's overlay (nil = none)
-// and validates everything. A former setting in the environment or watch.env is an error.
+// LoadWith reads the secrets (environment < worker.env) and monitora.yaml's overlay (nil = none)
+// and validates everything. A former setting in the environment or worker.env is an error.
 func LoadWith(dir string, environ []string, ov *Overlay) (*Config, error) {
 	return load(dir, environ, ov, false)
 }
@@ -195,20 +237,44 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 		}
 	}
 	envFile := filepath.Join(dir, EnvFile)
-	if _, err := os.Stat(envFile); err == nil && dir != "" { // dir "": validate values only
+	oldFile := filepath.Join(dir, OldEnvFile)
+	_, newErr := os.Stat(envFile)
+	_, oldErr := os.Stat(oldFile)
+	if dir != "" && oldErr == nil { // dir "": validate values only
+		if !lenient {
+			if newErr == nil {
+				return nil, fmt.Errorf("%s: %s is no longer read since 4.0: delete it (%s is the one read)", oldFile, OldEnvFile, EnvFile)
+			}
+			return nil, fmt.Errorf("%s: %s is no longer read since 4.0: rename it to %s (mv %s %s), and its variables as the CHANGELOG's 4.0 says (VIGIA_DB to MONITORA_DB, MASTODON_TOKEN to MONITORA_MASTODON_TOKEN...)",
+				oldFile, OldEnvFile, EnvFile, OldEnvFile, EnvFile)
+		}
+		if newErr != nil { // the alert about it still goes out on the old file's channels (rule 13)
+			envFile, newErr = oldFile, nil
+		}
+	}
+	if newErr == nil && dir != "" {
 		fileVars, err := ParseEnvFile(envFile)
 		if err != nil && !lenient {
 			return nil, err
 		}
 		for k, v := range fileVars {
-			vars[k], from[k] = v, EnvFile
+			vars[k], from[k] = v, filepath.Base(envFile)
 		}
 	}
 	var stale []string
 	for k, where := range from {
 		if _, moved := movedKey[k]; moved {
-			stale = append(stale, fmt.Sprintf("%s is set in %s: since 3.0 it is %s (the environment and watch.env hold only secrets)", k, where, Key(k)))
+			stale = append(stale, fmt.Sprintf("%s is set in %s: since 3.0 it is %s (the environment and %s hold only secrets)", k, where, Key(k), EnvFile))
 			delete(vars, k)
+			continue
+		}
+		nk := renamedTo[k]
+		if nk == "" || (where == "the environment" && !strings.HasPrefix(k, "VIGIA_")) {
+			continue // an unprefixed name in the environment may be another tool's: not read, not refused
+		}
+		stale = append(stale, fmt.Sprintf("%s is no longer read: rename it to %s (in %s)", k, nk, where))
+		if lenient && vars[nk] == "" { // the alert about it still goes out (rule 13)
+			vars[nk] = vars[k]
 		}
 	}
 	sort.Strings(stale)
@@ -231,7 +297,7 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 		return def
 	}
 	var known []string
-	for _, f := range strings.Fields(get("VIGIA_KNOWN_HOSTS", filepath.Join(home, ".ssh", "known_hosts"))) {
+	for _, f := range strings.Fields(get("MONITORA_KNOWN_HOSTS", filepath.Join(home, ".ssh", "known_hosts"))) {
 		if dir != "" && !filepath.IsAbs(f) {
 			f = filepath.Join(dir, f)
 		}
@@ -241,24 +307,24 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 		Dir:            dir,
 		yamlProfiles:   overlayProfiles(ov),
 		vars:           vars,
-		DB:             get("VIGIA_DB", filepath.Join(dir, "state.db")),
-		LogFile:        get("VIGIA_LOG", filepath.Join(dir, "watch.log")),
-		Lang:           get("VIGIA_LANG", "en"),
+		DB:             get("MONITORA_DB", filepath.Join(dir, "state.db")),
+		LogFile:        get("MONITORA_LOG", filepath.Join(dir, "watch.log")),
+		Lang:           get("MONITORA_LANG", "en"),
 		Label:          get("WATCH_LABEL", "monitora"),
 		QuietFrom:      get("QUIET_START", ""),
 		QuietTo:        get("QUIET_END", ""),
-		SSHConfig:      get("VIGIA_SSH_CONFIG", filepath.Join(home, ".ssh", "config")),
+		SSHConfig:      get("MONITORA_SSH_CONFIG", filepath.Join(home, ".ssh", "config")),
 		KnownHosts:     known,
 		MastodonURL:    get("MASTODON_URL", ""),
 		MastodonTarget: get("MASTODON_TARGET", ""),
-		MastodonToken:  get("MASTODON_TOKEN", ""),
-		MattermostHook: get("MATTERMOST_WEBHOOK", ""),
+		MastodonToken:  get("MONITORA_MASTODON_TOKEN", ""),
+		MattermostHook: get("MONITORA_MATTERMOST_WEBHOOK", ""),
 		NtfyURL:        get("NTFY_URL", ""),
-		NtfyTopic:      get("NTFY_TOPIC", ""),
-		NtfyToken:      get("NTFY_TOKEN", ""),
-		KumaPushURL:    get("VIGIA_KUMA_PUSH_URL", ""),
-		Listen:         get("VIGIA_LISTEN", ":8080"),
-		Tokens:         get("VIGIA_TOKENS", filepath.Join(dir, "tokens.json")),
+		NtfyTopic:      get("MONITORA_NTFY_TOPIC", ""),
+		NtfyToken:      get("MONITORA_NTFY_TOKEN", ""),
+		KumaPushURL:    get("MONITORA_KUMA_PUSH_URL", ""),
+		Listen:         get("MONITORA_LISTEN", ":8080"),
+		Tokens:         get("MONITORA_TOKENS", filepath.Join(dir, "tokens.json")),
 	}
 	intVar := func(k, def string, min int) int {
 		n, err := strconv.Atoi(get(k, def))
@@ -273,12 +339,12 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 	c.PVEProbeTimeout = intVar("PVE_PROBE_TIMEOUT", "5", 1)
 	c.PVEExecTimeout = intVar("PVE_EXEC_TIMEOUT", "60", 1)
 	c.PVELockWait = intVar("PVE_LOCK_WAIT", "20", 0)
-	c.Parallel = intVar("VIGIA_PARALLEL", "8", 1)
-	c.GCRuns = intVar("VIGIA_GC_RUNS", "72", 0)
+	c.Parallel = intVar("MONITORA_PARALLEL", "8", 1)
+	c.GCRuns = intVar("MONITORA_GC_RUNS", "72", 0)
 	c.MastodonMaxChars = intVar("MASTODON_MAX_CHARS", "500", 100)
-	c.LateMins = intVar("VIGIA_LATE_MINUTES", "45", 5)
+	c.LateMins = intVar("MONITORA_LATE_MINUTES", "45", 5)
 	if _, port, err := net.SplitHostPort(c.Listen); err != nil || port == "" {
-		errs = append(errs, "VIGIA_LISTEN must be host:port or :port")
+		errs = append(errs, "MONITORA_LISTEN must be host:port or :port")
 	}
 	if c.Lang != "en" && c.Lang != "pt" {
 		errs = append(errs, "settings.lang must be en or pt")
@@ -306,18 +372,18 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 	}
 	c.Base = base
 	if c.MastodonToken != "" && (c.MastodonURL == "" || c.MastodonTarget == "") {
-		errs = append(errs, "MASTODON_TOKEN needs settings.mastodon.url and settings.mastodon.target")
+		errs = append(errs, "MONITORA_MASTODON_TOKEN needs settings.mastodon.url and settings.mastodon.target")
 		c.MastodonToken = ""
 	}
 	if c.NtfyTopic != "" && !strings.HasPrefix(c.NtfyURL, "https://") {
-		errs = append(errs, "NTFY_TOPIC needs settings.ntfy.url (https://)")
+		errs = append(errs, "MONITORA_NTFY_TOPIC needs settings.ntfy.url (https://)")
 		c.NtfyTopic = ""
 	}
 	if c.MattermostHook != "" && !strings.HasPrefix(c.MattermostHook, "https://") {
-		errs = append(errs, "MATTERMOST_WEBHOOK must be https://")
+		errs = append(errs, "MONITORA_MATTERMOST_WEBHOOK must be https://")
 		c.MattermostHook = ""
 	}
-	if get("VIGIA_BASE_URL", "") != "" && get("VIGIA_AUTH_CONFIG", "") == "" {
+	if get("MONITORA_BASE_URL", "") != "" && get("MONITORA_AUTH_CONFIG", "") == "" {
 		errs = append(errs, "panel.base_url needs panel.sign_in.providers_file (goweb's providers file)")
 	}
 	for _, load := range loads {
@@ -374,7 +440,7 @@ func ParseTunables(raw map[string]string) (Tunables, error) {
 	return t, nil
 }
 
-// ValidateThresholds checks threshold variables (a profile's, or vigia.yaml's) over the
+// ValidateThresholds checks threshold variables (a profile's, or monitora.yaml's) over the
 // defaults: only names a profile can set, with valid values.
 func ValidateThresholds(vars map[string]string) error {
 	raw := map[string]string{}
@@ -391,14 +457,14 @@ func ValidateThresholds(vars map[string]string) error {
 	return err
 }
 
-// Profile returns the thresholds for a host: the base, plus vigia.yaml's profiles.<name> when
+// Profile returns the thresholds for a host: the base, plus monitora.yaml's profiles.<name> when
 // name is set and not "default" (a host naming a missing profile was refused by vfile; here a
 // missing one silently means the base, as in bash). Only tunables are taken from a profile.
 func (c *Config) Profile(name string) (Tunables, error) {
 	if name == "" || name == "default" {
 		return c.Base, nil
 	}
-	f := "vigia.yaml profiles." + name
+	f := "monitora.yaml profiles." + name
 	vars := c.yamlProfiles[name]
 	if vars == nil {
 		return c.Base, nil

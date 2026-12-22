@@ -74,13 +74,13 @@ type Store struct {
 	ReadOnly bool
 	pg       bool
 
-	// FileAcks are the permanent acks of vigia.yaml (decision 0005), by key. They win over an
+	// FileAcks are the permanent acks of monitora.yaml (decision 0005), by key. They win over an
 	// ack of the same key in the database, are never deleted by a recovery or by unack, and
 	// are not stored.
 	FileAcks map[string]Ack
 }
 
-// FromFile reports whether key's ack comes from vigia.yaml (read-only).
+// FromFile reports whether key's ack comes from monitora.yaml (read-only).
 func (s *Store) FromFile(key string) bool { _, ok := s.FileAcks[key]; return ok }
 
 // q writes a query for the store's database: SQL is written once, with ? placeholders.
@@ -417,7 +417,7 @@ type LastRun struct {
 	Run        int64  `json:"run"`
 	// RequestedBy: the run was asked for from the panel or the API (who), not the timer
 	RequestedBy string `json:"requested_by,omitempty"`
-	// Channels: where this run notifies, as run saw its settings (serve has no watch.env)
+	// Channels: where this run notifies, as run saw its settings (serve has no worker.env)
 	Channels []Channel `json:"channels,omitempty"`
 	// Quiet: the quiet window "HH:MM-HH:MM" ("" = none)
 	Quiet string `json:"quiet,omitempty"`

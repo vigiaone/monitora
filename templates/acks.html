@@ -11,7 +11,7 @@
     <td><a href="/states?host={{.Host}}">{{.Host}}</a></td><td>{{.Check}}</td><td class="mono">{{.Subject}}</td>
     <td><span class="pill info">{{.Mode}}</span></td><td>{{if .Until}}{{.Until}}{{else}}{{$p.T.ack_forever}}{{end}}</td>
     <td><small>{{.Created}}</small></td>
-    <td>{{if .File}}<span class="pill" title="{{$p.T.file_lock_title}}">vigia.yaml</span>{{else if $p.Editor}}<form class="inline" method="post" action="/unack">{{$p.CSRF}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="next" value="/acks"><button class="btn secondary compact" type="submit">{{$p.T.unack}}</button></form>{{end}}</td>
+    <td>{{if .File}}<span class="pill" title="{{$p.T.file_lock_title}}">monitora.yaml</span>{{else if $p.Editor}}<form class="inline" method="post" action="/unack">{{$p.CSRF}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="next" value="/acks"><button class="btn secondary compact" type="submit">{{$p.T.unack}}</button></form>{{end}}</td>
   </tr>{{end}}</tbody>
 </table>
 </div>{{else}}<div class="card"><p>{{$p.T.no_acks}}</p></div>{{end}}

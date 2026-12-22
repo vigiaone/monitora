@@ -1,8 +1,9 @@
-// Package vfile reads vigia.yaml (decision 0005): the settings, thresholds, profiles, hosts,
-// checks, permanent acks and serve's panel in one file that a pipeline writes. Since 3.0 it is
-// the only place for a setting: secrets stay in watch.env or the environment (with where things
-// are: VIGIA_DB, VIGIA_CONFIG, VIGIA_DIR, VIGIA_LOG, VIGIA_LISTEN), and the file refuses any key
-// it does not know. Each setting stands for one variable name and goes through config's checks.
+// Package vfile reads monitora.yaml (vigia.yaml before 4.0; decisions 0005, 0012): the
+// settings, thresholds, profiles, hosts, checks, permanent acks and serve's panel in one file
+// that a pipeline writes. Since 3.0 it is the only place for a setting: secrets stay in
+// worker.env or the environment (with where things are: MONITORA_DB, MONITORA_CONFIG,
+// MONITORA_DIR, MONITORA_LOG, MONITORA_LISTEN), and the file refuses any key it does not know.
+// Each setting stands for one variable name and goes through config's checks.
 //
 // monitora must keep watching when someone commits a broken file, so the last accepted body is
 // kept next to it (a file, not the database: the database may be what is down). A refused file
@@ -30,11 +31,15 @@ import (
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 )
 
-// Name is the file's default name in monitora's directory; VIGIA_CONFIG names another.
-const Name = "vigia.yaml"
+// Name is the file's default name in monitora's directory; MONITORA_CONFIG names another
+// path (the file keeps this name: decision 0012).
+const Name = "monitora.yaml"
+
+// OldName is Name before 4.0: a file by that name is refused, naming the rename.
+const OldName = "vigia.yaml"
 
 // LastGoodName is the copy of the last accepted file, next to it.
-const LastGoodName = ".vigia.yaml.lastgood"
+const LastGoodName = "." + Name + ".lastgood"
 
 // Thresholds are the per-host limits (the base under `thresholds`, or a profile). Values are
 // kept as written: alert messages print them verbatim.
@@ -75,11 +80,11 @@ func (t Thresholds) vars() map[string]string {
 // Settings are the global ones. Each stands for the variable named in its comment (the name
 // monitora uses inside; since 3.0 only this file may set it).
 type Settings struct {
-	Lang        *string `yaml:"lang,omitempty"`         // VIGIA_LANG
+	Lang        *string `yaml:"lang,omitempty"`         // MONITORA_LANG
 	Label       *string `yaml:"label,omitempty"`        // WATCH_LABEL
-	Parallel    *string `yaml:"parallel,omitempty"`     // VIGIA_PARALLEL
-	GCRuns      *string `yaml:"gc_runs,omitempty"`      // VIGIA_GC_RUNS
-	LateMinutes *string `yaml:"late_minutes,omitempty"` // VIGIA_LATE_MINUTES
+	Parallel    *string `yaml:"parallel,omitempty"`     // MONITORA_PARALLEL
+	GCRuns      *string `yaml:"gc_runs,omitempty"`      // MONITORA_GC_RUNS
+	LateMinutes *string `yaml:"late_minutes,omitempty"` // MONITORA_LATE_MINUTES
 	Quiet       *struct {
 		From *string `yaml:"from,omitempty"` // QUIET_START
 		To   *string `yaml:"to,omitempty"`   // QUIET_END
@@ -92,11 +97,11 @@ type Settings struct {
 		PVELockWait *string `yaml:"pve_lock_wait,omitempty"` // PVE_LOCK_WAIT
 	} `yaml:"timeouts,omitempty"`
 	SSH *struct {
-		Config     *string `yaml:"config,omitempty"`      // VIGIA_SSH_CONFIG (relative: under DIR)
-		KnownHosts *string `yaml:"known_hosts,omitempty"` // VIGIA_KNOWN_HOSTS, space-separated
+		Config     *string `yaml:"config,omitempty"`      // MONITORA_SSH_CONFIG (relative: under DIR)
+		KnownHosts *string `yaml:"known_hosts,omitempty"` // MONITORA_KNOWN_HOSTS, space-separated
 	} `yaml:"ssh,omitempty"`
-	// The channels' addresses; their secrets (MASTODON_TOKEN, NTFY_TOPIC, NTFY_TOKEN,
-	// MATTERMOST_WEBHOOK) stay in watch.env. A refused file with no good copy still lends these
+	// The channels' addresses; their secrets (MONITORA_MASTODON_TOKEN, MONITORA_NTFY_TOPIC, MONITORA_NTFY_TOKEN,
+	// MONITORA_MATTERMOST_WEBHOOK) stay in worker.env. A refused file with no good copy still lends these
 	// keys to the alert that says so (Channels, rule 13).
 	Mastodon *struct {
 		URL      *string `yaml:"url,omitempty"`       // MASTODON_URL
@@ -115,22 +120,22 @@ type Settings struct {
 // providers file (named here, never inlined: its provider ids name people's sessions), and its
 // secrets stay in the environment under the names the providers file gives.
 type Panel struct {
-	BaseURL        *string `yaml:"base_url,omitempty"`        // VIGIA_BASE_URL: the panel is off without it
-	TokensFile     *string `yaml:"tokens_file,omitempty"`     // VIGIA_TOKENS (relative: under DIR)
-	TrustedProxies *string `yaml:"trusted_proxies,omitempty"` // VIGIA_TRUSTED_PROXIES: whose X-Forwarded-For to believe
+	BaseURL        *string `yaml:"base_url,omitempty"`        // MONITORA_BASE_URL: the panel is off without it
+	TokensFile     *string `yaml:"tokens_file,omitempty"`     // MONITORA_TOKENS (relative: under DIR)
+	TrustedProxies *string `yaml:"trusted_proxies,omitempty"` // MONITORA_TRUSTED_PROXIES: whose X-Forwarded-For to believe
 	SignIn         *struct {
-		ProvidersFile *string `yaml:"providers_file,omitempty"` // VIGIA_AUTH_CONFIG (relative: under DIR)
-		SessionsFile  *string `yaml:"sessions_file,omitempty"`  // VIGIA_SESSIONS_FILE (default: beside the tokens)
+		ProvidersFile *string `yaml:"providers_file,omitempty"` // MONITORA_AUTH_CONFIG (relative: under DIR)
+		SessionsFile  *string `yaml:"sessions_file,omitempty"`  // MONITORA_SESSIONS_FILE (default: beside the tokens)
 	} `yaml:"sign_in,omitempty"`
 }
 
 func (p Panel) vars(set func(k string, v *string)) {
-	set("VIGIA_BASE_URL", p.BaseURL)
-	set("VIGIA_TOKENS", p.TokensFile)
-	set("VIGIA_TRUSTED_PROXIES", p.TrustedProxies)
+	set("MONITORA_BASE_URL", p.BaseURL)
+	set("MONITORA_TOKENS", p.TokensFile)
+	set("MONITORA_TRUSTED_PROXIES", p.TrustedProxies)
 	if s := p.SignIn; s != nil {
-		set("VIGIA_AUTH_CONFIG", s.ProvidersFile)
-		set("VIGIA_SESSIONS_FILE", s.SessionsFile)
+		set("MONITORA_AUTH_CONFIG", s.ProvidersFile)
+		set("MONITORA_SESSIONS_FILE", s.SessionsFile)
 	}
 }
 
@@ -145,11 +150,11 @@ func (s Settings) vars() map[string]string {
 			out[k] = *v
 		}
 	}
-	set("VIGIA_LANG", s.Lang)
+	set("MONITORA_LANG", s.Lang)
 	set("WATCH_LABEL", s.Label)
-	set("VIGIA_PARALLEL", s.Parallel)
-	set("VIGIA_GC_RUNS", s.GCRuns)
-	set("VIGIA_LATE_MINUTES", s.LateMinutes)
+	set("MONITORA_PARALLEL", s.Parallel)
+	set("MONITORA_GC_RUNS", s.GCRuns)
+	set("MONITORA_LATE_MINUTES", s.LateMinutes)
 	if q := s.Quiet; q != nil {
 		set("QUIET_START", q.From)
 		set("QUIET_END", q.To)
@@ -162,8 +167,8 @@ func (s Settings) vars() map[string]string {
 		set("PVE_LOCK_WAIT", t.PVELockWait)
 	}
 	if x := s.SSH; x != nil {
-		set("VIGIA_SSH_CONFIG", x.Config)
-		set("VIGIA_KNOWN_HOSTS", x.KnownHosts)
+		set("MONITORA_SSH_CONFIG", x.Config)
+		set("MONITORA_KNOWN_HOSTS", x.KnownHosts)
 	}
 	if m := s.Mastodon; m != nil {
 		set("MASTODON_URL", m.URL)
@@ -206,7 +211,7 @@ type doc struct {
 	Acks       []Ack                 `yaml:"acks,omitempty"`
 }
 
-// File is an accepted vigia.yaml.
+// File is an accepted monitora.yaml.
 type File struct {
 	Path   string
 	Digest string // first 16 hex characters of the body's SHA-256
@@ -217,7 +222,7 @@ type File struct {
 	overlay *config.Overlay
 	Hosts   []inventory.Host
 	Specs   []checks.Spec
-	Acks    []state.Ack // Created = "vigia.yaml"
+	Acks    []state.Ack // Created = "monitora.yaml"
 	Sets    []string    // the sections the file sets, for the API
 
 	body []byte
@@ -231,28 +236,54 @@ var (
 	reSubject = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,200}$`)
 )
 
-// Path returns where vigia.yaml is: VIGIA_CONFIG (watch.env over the environment, as every
-// other setting) or <dir>/vigia.yaml.
+// Path returns where monitora.yaml is: MONITORA_CONFIG (worker.env over the environment, as
+// every other variable), else <dir>/config/monitora.yaml when there is one (the host layout,
+// go-app-template decision 0004: ~/monitora/config/monitora.yaml), else <dir>/monitora.yaml.
 func Path(dir string, environ []string) string {
+	return path(dir, environ, "MONITORA_CONFIG", config.EnvFile, Name)
+}
+
+// AlertPath is Path that also follows 3.x's names (VIGIA_CONFIG, watch.env, vigia.yaml) when
+// 4.0's are not there: only for the alert that says the configuration was refused (rule 13),
+// so a half-done rename still reaches people on the channels the old file names.
+func AlertPath(dir string, environ []string) string {
+	if p := Path(dir, environ); exists(p) {
+		return p
+	}
+	return path(dir, environ, "VIGIA_CONFIG", config.OldEnvFile, OldName)
+}
+
+func path(dir string, environ []string, name, envFile, file string) string {
 	p := ""
 	for _, kv := range environ {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == "VIGIA_CONFIG" {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
 			p = v
 		}
 	}
-	if vars, err := config.ParseEnvFile(filepath.Join(dir, config.EnvFile)); err == nil && vars["VIGIA_CONFIG"] != "" {
-		p = vars["VIGIA_CONFIG"]
+	if vars, err := config.ParseEnvFile(filepath.Join(dir, envFile)); err == nil && vars[name] != "" {
+		p = vars[name]
 	}
 	if p == "" {
-		p = filepath.Join(dir, Name)
+		p = filepath.Join(dir, file)
+		if c := filepath.Join(dir, ConfigDir, file); exists(c) {
+			p = c
+		}
 	}
 	return p
 }
 
+// ConfigDir is the settings folder in DIR (the host layout): Path looks there first.
+const ConfigDir = "config"
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
 // Load reads and validates the file at path. It returns nil, nil when there is no file (3.0
 // refuses to start then: the caller says so). Nothing falls back here: the caller decides
-// (LastGood), because only it can tell whether the settings also pass with watch.env.
+// (LastGood), because only it can tell whether the settings also pass with worker.env.
 func Load(path string) (*File, error) {
+	if filepath.Base(path) == OldName {
+		return nil, fmt.Errorf("%s: %s is no longer read since 4.0: rename it to %s (and MONITORA_CONFIG with it)", path, OldName, Name)
+	}
 	body, err := confkit.Read(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -307,7 +338,7 @@ func Channels(path string) *config.Overlay {
 			continue
 		}
 		vars := map[string]string{}
-		for k, v := range map[string]*string{"VIGIA_LANG": y.Settings.Lang, "WATCH_LABEL": y.Settings.Label,
+		for k, v := range map[string]*string{"MONITORA_LANG": y.Settings.Lang, "WATCH_LABEL": y.Settings.Label,
 			"MASTODON_URL": y.Settings.Mastodon.URL, "MASTODON_TARGET": y.Settings.Mastodon.Target, "NTFY_URL": y.Settings.Ntfy.URL} {
 			if v != nil {
 				vars[k] = *v
