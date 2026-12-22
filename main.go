@@ -211,7 +211,12 @@ func (a *app) log(format string, args ...any) {
 	}
 }
 
-func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+// fileExists reports whether p exists. Its only caller words an error about the operator's own
+// --dir (or MONITORA_DIR): no path comes from a request.
+func fileExists(p string) bool {
+	_, err := os.Stat(p) // #nosec G703 -- the operator's --dir/MONITORA_DIR, only to word an error
+	return err == nil
+}
 
 func isTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
