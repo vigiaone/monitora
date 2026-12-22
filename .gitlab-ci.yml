@@ -31,7 +31,7 @@ test:
     - test -z "$(gofmt -l .)"
     - MONITORA_BASH_COMMON="$CI_PROJECT_DIR/lib/common.sh" go test -p 1 ./...
     - GOWEB_TEST_BACKEND=postgres MONITORA_BASH_COMMON="$CI_PROJECT_DIR/lib/common.sh" go test -p 1 ./...
-    - go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+    - go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
     - "$(go env GOPATH)/bin/govulncheck ./..."
 
 go:race:
