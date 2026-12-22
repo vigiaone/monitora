@@ -32,6 +32,7 @@ gutocarvalho.net fleet's panel is [monitora.gutocarvalho.net](https://monitora.g
 - [Testing and security](#testing-and-security)
 - [Development](#development)
 - [Versions](#versions)
+- [Metrics and logs](#metrics-and-logs)
 - [License](#license)
 
 ## How it works
@@ -822,6 +823,16 @@ variables and files kept the old name (`VIGIA_*`, `vigia.yaml`, `watch.env`); 4.
 (`MONITORA_*`, `monitora.yaml`, `worker.env`; [decision 0012](docs/decisions/0012-monitora-names.md),
 the CHANGELOG's 4.0 says how), keeping what accounts, sessions, tokens and the state depend on:
 the `vigia_` token prefix, the `__Host-vigia` and `vigia_lang` cookies, the files and the database.
+
+## Metrics and logs
+
+With `panel.metrics.listen` set in `monitora.yaml` (`":9090"`), the panel answers `GET /metrics` on that port, in the Prometheus text
+format: `http_requests_total` and `http_request_duration_seconds` by route pattern,
+`app_health_status` (each check of `/api/v1/health`: 0 ok, 1 degraded, 2 down),
+`app_health_last_ok_timestamp_seconds`, `app_info`. It asks for no token: publish the port on
+127.0.0.1 only and never forward it from the reverse proxy.
+
+The log is one JSON object per line on stderr, plain text on a terminal.
 
 ## License
 

@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 
 	"go.yaml.in/yaml/v3"
 
@@ -246,12 +249,14 @@ func (a *app) serve(healthcheck bool) int {
 		}
 		return 0
 	}
+	a.serving = true
 	s, err := a.newServer()
 	if err != nil {
-		a.log("serve: %v", err)
+		slog.Error("serve: " + err.Error())
 		return 1
 	}
-	srv := &http.Server{Addr: a.cfg.Listen, Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second,
+	m := s.newMetrics()
+	srv := &http.Server{Addr: a.cfg.Listen, Handler: m.HTTP(s.handler()), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 16 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -262,6 +267,10 @@ func (a *app) serve(healthcheck bool) int {
 		defer cancel()
 		_ = srv.Shutdown(sctx)
 	}()
+	if err := m.Start(ctx, a.cfg.Metrics.Listen); err != nil {
+		slog.Error("serve: " + err.Error())
+		return 1
+	}
 	if s.auth != nil {
 		a.log("monitora %s serving the panel and the API on %s", version, a.cfg.Listen)
 	} else {
@@ -323,7 +332,7 @@ func (s *server) recoverPanics(next http.Handler) http.Handler {
 			if v == http.ErrAbortHandler {
 				panic(v)
 			}
-			s.app.log("panic %s %s: %v", r.Method, r.URL.Path, v)
+			slog.Error("panic", "method", r.Method, "path", r.URL.Path, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
 			switch {
 			case strings.HasPrefix(r.URL.Path, "/api/"):
 				api.Error(w, http.StatusInternalServerError, api.CodeInternal, "")
@@ -725,14 +734,26 @@ func (s *server) apiAcks(w http.ResponseWriter, _ *http.Request) {
 
 // GET /api/v1/health: the database answers and the last run is recent. A run inside the
 // quiet window counts as a run (it measured nothing on purpose).
-func (s *server) apiHealth(w http.ResponseWriter, _ *http.Request) {
+func (s *server) apiHealth(w http.ResponseWriter, r *http.Request) {
+	api.WriteHealth(w, s.health(r.Context()))
+}
+
+// newMetrics is what /metrics shows (goweb metrics): the requests and the health's checks. The
+// runs are another process's (run, on a timer): they show as the last_run check.
+func (s *server) newMetrics() *metrics.Registry {
+	m := metrics.New("monitora", version)
+	m.Health(s.health)
+	return m
+}
+
+// health is the answer of /api/v1/health, read by /metrics too.
+func (s *server) health(context.Context) api.Health {
 	h := api.Health{App: "monitora", Version: version, Checks: map[string]api.Check{}}
 	st, release, err := s.store()
 	if err != nil {
 		s.app.log("api health: %v", err)
 		h.Checks["database"] = api.Check{Status: api.StatusDown, Detail: "the database does not open"}
-		api.WriteHealth(w, h)
-		return
+		return h
 	}
 	defer release()
 	lr, ok, err := st.GetLastRun()
@@ -757,5 +778,5 @@ func (s *server) apiHealth(w http.ResponseWriter, _ *http.Request) {
 		}
 		h.Checks["last_run"] = c
 	}
-	api.WriteHealth(w, h)
+	return h
 }

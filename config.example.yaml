@@ -115,3 +115,5 @@ acks:                 # permanent, read-only (ack/unack and the API cannot chang
 #     providers_file: /config/auth.yaml  # goweb's providers file (`auth: providers:`), required
 #                                        # with base_url; its secrets by the names it gives
 #     sessions_file: db/sessions.json    # sessions ended by sign-out (default: beside the tokens)
+#   metrics:                             # /metrics for Prometheus, off when left out. No token:
+#     listen: ":9090"                    # publish it on 127.0.0.1 only, never through the proxy

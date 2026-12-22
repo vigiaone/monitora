@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net/url"
 	"os"
 	"os/signal"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/logkit"
 	"gitlab.gutocarvalho.net/open/base/goweb/notify"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/alert"
@@ -63,7 +65,12 @@ refuses the start and names its key, and so does a 3.x name (VIGIA_DB, watch.env
 const lockName = ".lock"
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	stderr := io.Writer(os.Stderr)
+	if len(os.Args) > 1 && os.Args[1] == "serve" { // a server: one JSON object per line (goweb 0018)
+		logkit.Init("monitora", version)
+		stderr = log.Writer()
+	}
+	os.Exit(run(os.Args[1:], os.Stdout, stderr))
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -192,21 +199,27 @@ type app struct {
 	stdout   io.Writer
 	stderr   io.Writer
 	quiet    bool // --claude-fmt: log only to the file
+	serving  bool // serve: log through the log package
 
 	silentLock  bool   // run --if-requested: a run in progress is not worth a log line
 	requestedBy string // this run answers a request (panel or API)
 }
 
-// log writes "[YYYY-MM-DD HH:MM:SS] msg" to the log file and, unless quiet, to stderr.
+// log writes "[YYYY-MM-DD HH:MM:SS] msg" to the log file and, unless quiet, to stderr; serve's
+// lines go to the log package instead, which logkit turns into JSON.
 func (a *app) log(format string, args ...any) {
-	line := fmt.Sprintf("[%s] %s", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, args...))
+	msg := fmt.Sprintf(format, args...)
+	line := fmt.Sprintf("[%s] %s", time.Now().Format("2006-01-02 15:04:05"), msg)
 	if a.cfg.LogFile != "" && a.cfg.LogFile != "-" {
 		if f, err := os.OpenFile(a.cfg.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil { // #nosec G304 -- MONITORA_LOG
 			fmt.Fprintln(f, line)
 			f.Close()
 		}
 	}
-	if !a.quiet {
+	switch {
+	case a.serving:
+		log.Print(msg)
+	case !a.quiet:
 		fmt.Fprintln(a.stderr, line)
 	}
 }

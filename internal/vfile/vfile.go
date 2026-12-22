@@ -127,6 +127,9 @@ type Panel struct {
 		ProvidersFile *string `yaml:"providers_file,omitempty"` // MONITORA_AUTH_CONFIG (relative: under DIR)
 		SessionsFile  *string `yaml:"sessions_file,omitempty"`  // MONITORA_SESSIONS_FILE (default: beside the tokens)
 	} `yaml:"sign_in,omitempty"`
+	Metrics *struct {
+		Listen *string `yaml:"listen,omitempty"` // MONITORA_METRICS_LISTEN: serve's /metrics (goweb metrics)
+	} `yaml:"metrics,omitempty"`
 }
 
 func (p Panel) vars(set func(k string, v *string)) {
@@ -136,6 +139,9 @@ func (p Panel) vars(set func(k string, v *string)) {
 	if s := p.SignIn; s != nil {
 		set("MONITORA_AUTH_CONFIG", s.ProvidersFile)
 		set("MONITORA_SESSIONS_FILE", s.SessionsFile)
+	}
+	if m := p.Metrics; m != nil {
+		set("MONITORA_METRICS_LISTEN", m.Listen)
 	}
 }
 

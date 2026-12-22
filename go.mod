@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/BurntSushi/toml v1.5.0
-	gitlab.gutocarvalho.net/open/base/goweb v0.31.0
+	gitlab.gutocarvalho.net/open/base/goweb v0.32.1
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.58.0
 )
