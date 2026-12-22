@@ -73,9 +73,26 @@ type Check interface {
 	Run(ctx context.Context, h *Host)
 }
 
-// Builtins are the checks every host gets, in the bash order (00-reach, 10-disk, 20-mem,
-// 30-load).
-func Builtins() []Check { return []Check{Reach{}, Disk{}, Mem{}, Load{}} }
+// The built-ins of the bash version register in its order (00-reach, 10-disk, 20-mem,
+// 30-load); a new check is a file of its own with its Register (registry.go, decision 0011).
+func init() {
+	Register(Info{Check: Reach{}, Order: 0,
+		What:       [2]string{"Does the host answer? A no-op command over SSH (or pct/qm exec for Proxmox guests).", "O host responde? Um comando vazio por SSH (ou pct/qm exec nos guests do Proxmox)."},
+		Alert:      [2]string{"When it does not answer, after {REACH_MIN_DURATION} s; the other checks then skip it.", "Quando não responde, depois de {REACH_MIN_DURATION} s; aí as outras checagens pulam o host."},
+		Thresholds: []string{"REACH_MIN_DURATION"}})
+	Register(Info{Check: Disk{}, Order: 10, Reports: []string{"disk", "inode"},
+		What:       [2]string{"Space and inodes used on each real filesystem (df).", "Espaço e inodes usados em cada sistema de arquivos real (df)."},
+		Alert:      [2]string{"Above {DISK_PCT}% of space or {DISK_INODE_PCT}% of inodes, right away.", "Acima de {DISK_PCT}% do espaço ou de {DISK_INODE_PCT}% dos inodes, na hora."},
+		Thresholds: []string{"DISK_PCT", "DISK_INODE_PCT"}})
+	Register(Info{Check: Mem{}, Order: 20,
+		What:       [2]string{"Memory in use: MemTotal minus MemAvailable (/proc/meminfo).", "Memória em uso: MemTotal menos MemAvailable (/proc/meminfo)."},
+		Alert:      [2]string{"Above {MEM_PCT}% for {MEM_MIN_DURATION} s.", "Acima de {MEM_PCT}% por {MEM_MIN_DURATION} s."},
+		Thresholds: []string{"MEM_PCT", "MEM_MIN_DURATION"}})
+	Register(Info{Check: Load{}, Order: 30,
+		What:       [2]string{"The 15-minute load average against the number of CPUs (/proc/loadavg, nproc).", "A carga média de 15 minutos contra o número de CPUs (/proc/loadavg, nproc)."},
+		Alert:      [2]string{"When load15 passes CPUs × {LOAD_FACTOR}.", "Quando o load15 passa de CPUs × {LOAD_FACTOR}."},
+		Thresholds: []string{"LOAD_FACTOR"}})
+}
 
 // ---------------------------------------------------------------- reach
 

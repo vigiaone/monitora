@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -17,6 +18,7 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 )
 
@@ -387,6 +389,7 @@ func TestAPIFailuresCountPerClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(s.tk.Wait) // its own token store records the good token's use in the background
 	h := s.handler()
 	call := func(client, tok string) int {
 		r := httptest.NewRequest("GET", "/api/v1/problems", nil) // RemoteAddr 192.0.2.1, the proxy
@@ -616,5 +619,36 @@ func TestPanicIsContained(t *testing.T) {
 	// the server is still there for the next request
 	if res, _ := w.get(t, w.user, "/states"); res.StatusCode != 200 {
 		t.Errorf("after a panic: %d", res.StatusCode)
+	}
+}
+
+// TestPanelWatchBox: the overview explains what monitora watches from the checks' registry
+// (decision 0011): every built-in with its limits filled in from the configuration, the
+// declared types with their counts, and what is left to Kuma; the checks page says what each
+// built-in measures.
+func TestPanelWatchBox(t *testing.T) {
+	w := newPanelWorld(t, "viewer")
+	_, body := w.get(t, w.user, "/?lang=pt")
+	for _, want := range []string{"o que o monitora vigia", "disk · inode", "files", "Acima de 80% do limite",
+		"fica com o Kuma", `<span class="pill info">http</span> <b>`, `href="/checks"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("overview (pt) lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "{") && regexp.MustCompile(`\{[A-Z_]+\}`).MatchString(body) {
+		t.Error("a threshold placeholder was left unfilled")
+	}
+	for _, i := range checks.Registered() {
+		if !strings.Contains(body, html.EscapeString(i.What[1])) {
+			t.Errorf("overview lacks what %s measures", i.Check.Name())
+		}
+	}
+	_, body = w.get(t, w.user, "/?lang=en")
+	if !strings.Contains(body, "what monitora watches") || !strings.Contains(body, "left to Kuma") {
+		t.Error("overview (en) lacks the box")
+	}
+	_, body = w.get(t, w.user, "/checks?lang=en")
+	if !strings.Contains(body, html.EscapeString(builtinWhat("mem", "en"))) {
+		t.Error("checks page lacks what mem measures")
 	}
 }

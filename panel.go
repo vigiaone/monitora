@@ -368,7 +368,8 @@ func (s *server) pageOverview(w http.ResponseWriter, r *http.Request) {
 		Hosts, Alerting, Pending, Acks, Keys int
 		Problems                             []viewState
 		Run                                  *viewRun
-	}{len(hosts), alerting, pending, len(snap.acks), len(snap.rows), problems, run}
+		Watch                                viewWatch
+	}{len(hosts), alerting, pending, len(snap.acks), len(snap.rows), problems, run, s.watchView(p.Lang, p.T)}
 	s.render(w, "overview.html", p)
 }
 
@@ -532,7 +533,7 @@ func (s *server) pageChecks(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cks {
 		sp, ok := c.(*checks.Spec)
 		if !ok {
-			out = append(out, vc{Name: c.Name(), Type: "builtin", Hosts: "*", Builtin: true})
+			out = append(out, vc{Name: c.Name(), Type: "builtin", Hosts: "*", Builtin: true, Detail: builtinWhat(c.Name(), p.Lang)})
 			continue
 		}
 		detail := strings.Join(sp.Units, ", ")

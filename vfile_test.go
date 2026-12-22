@@ -226,3 +226,25 @@ func TestRunIfRequested(t *testing.T) {
 		t.Errorf("regular run in the quiet window measured: %d\n%s", code, out)
 	}
 }
+
+// TestRegisteredThresholdsInTheFile: a threshold a check registered (decision 0011) is a key
+// under thresholds and profiles like the built-in ones; a key no check registered, or a value
+// its kind refuses, refuses the file.
+func TestRegisteredThresholdsInTheFile(t *testing.T) {
+	f, err := vfile.Parse([]byte("hosts: [{alias: a}]\nthresholds: {files_pct: 70}\nprofiles: {big: {files_pct: 95}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Overlay().Vars["FILES_PCT"]; got != "70" {
+		t.Fatalf("FILES_PCT = %q", got)
+	}
+	for name, body := range map[string]string{
+		"unknown key":      "hosts: [{alias: a}]\nthresholds: {files_pctx: 70}\n",
+		"bad value":        "hosts: [{alias: a}]\nthresholds: {files_pct: lots}\n",
+		"in a profile too": "hosts: [{alias: a}]\nprofiles: {big: {nope_pct: 1}}\n",
+	} {
+		if _, err := vfile.Parse([]byte(body)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

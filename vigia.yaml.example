@@ -38,6 +38,7 @@ thresholds:           # the base for every host
   load_factor: 1.0
   reach_min_duration: 0
   renotify: 21600
+  files_pct: 80        # open files, % of the kernel limit (0 = off); registered by the files check
 
 profiles:             # per-host overrides, thresholds only
   lxc-host-load:

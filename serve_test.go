@@ -13,6 +13,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/testdb"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/vfile"
@@ -162,7 +163,7 @@ func TestAPIReads(t *testing.T) {
 		!strings.Contains(string(body), `"url":"https://site.example/health"`) {
 		t.Fatalf("checks (the URL must be reduced): %s", body)
 	}
-	if n := len(v["checks"].([]any)); n != 5 { // reach, disk, mem, load + site
+	if n := len(v["checks"].([]any)); n != len(checks.Builtins())+1 { // the built-ins + site
 		t.Fatalf("checks: %d", n)
 	}
 

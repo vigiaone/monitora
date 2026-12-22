@@ -46,6 +46,9 @@ type Thresholds struct {
 	LoadFactor       *string `yaml:"load_factor,omitempty"`
 	ReachMinDuration *string `yaml:"reach_min_duration,omitempty"`
 	Renotify         *string `yaml:"renotify,omitempty"`
+	// Registered are the thresholds checks bring with them (decision 0011), by key; a key no
+	// check registered is refused by config.ValidateThresholds.
+	Registered map[string]string `yaml:",inline"`
 }
 
 func (t Thresholds) vars() map[string]string {
@@ -57,6 +60,13 @@ func (t Thresholds) vars() map[string]string {
 	} {
 		if v != nil {
 			out[k] = *v
+		}
+	}
+	for k, v := range t.Registered {
+		if name, ok := config.ThresholdVar(k); ok {
+			out[name] = v
+		} else {
+			out[k] = v // "<key> is not a threshold"
 		}
 	}
 	return out

@@ -4,6 +4,28 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 3.1.0 — 2026-12-21
+
+Built-in checks register themselves, and the panel says what monitora watches
+([decision 0011](docs/decisions/0011-checks-register-themselves.md)).
+
+### Added
+- A new built-in check is one file in `internal/checks`: its `init` calls `checks.Register` with
+  what it measures, when it alerts, the thresholds it brings and its texts in en and pt. Its
+  thresholds become keys of `thresholds:` and `profiles:`; `TestRegisteredContract` holds every
+  check to that. README: "Adding a built-in check".
+- `files`, the first check made this way: open file handles against the kernel's limit
+  (`/proc/sys/fs/file-nr`), alerting at `thresholds.files_pct` (80%; `0` turns it off).
+  Containers are skipped: they see their host's counter, which is measured on the host.
+- The overview's "what monitora watches" box: every built-in with what it measures and its
+  limits as configured, the declared types with how many there are, how it notifies, what is
+  left to Uptime Kuma and what is not measured yet. The checks page says what each built-in
+  measures.
+
+### Fixed
+- `TestAPIFailuresCountPerClient` waits for its own server's token writes, so the temporary
+  directory is no longer removed while they run (it failed on Linux now and then).
+
 ## 3.0.0 — 2026-12-21
 
 Every setting now lives in `vigia.yaml`; the environment and `watch.env` hold only secrets

@@ -64,9 +64,36 @@ Built in, on every host:
 | `inode` | inode usage ≥ `disk_inode_pct` (85%) | a "full" disk is sometimes inodes |
 | `mem`   | usage ≥ `mem_pct` (90%) **for** `mem_min_duration` (15 min) | (MemTotal − MemAvailable) / MemTotal |
 | `load`  | `load15` > `nproc` × `load_factor` | the 15-min average is "sustained" already |
+| `files` | open file handles ≥ `files_pct` (80%) of the kernel's limit | `/proc/sys/fs/file-nr`; containers are skipped (they see their host's counter); `files_pct: 0` turns it off |
 
 Declared in `vigia.yaml` (see [Declared checks](#declared-checks)): systemd units,
 listening ports, HTTP endpoints, validating resolvers (dig) and certificate expiry.
+
+The panel's overview has the same in a box, "what monitora watches", built from the checks
+themselves with the limits in use. Left to Uptime Kuma, with no plan to bring them here: the
+outside view (HTTP, TCP and ping from another network), the public status page, push monitors
+of jobs (and of monitora's own runs), the availability history and the SLA. Not measured yet:
+swap, temperature, disk SMART, conntrack, clock (NTP) and a pending reboot.
+
+### Adding a built-in check
+
+A built-in check is one file in `internal/checks` plus its test (decision 0011); nothing else
+is edited. `internal/checks/files.go` is the example to copy:
+
+1. A type with `Name()` and `Run(ctx, h)`: return at once when `h.Skip` is set, run one
+   command through `h.T.Run`, call `h.Warn` when it fails, and `h.Report(Obs{...})` the result
+   (BAD or OK). It only measures: holds, reminders and acks are the state machine's.
+2. An `init` that calls `Register(Info{...})` with its run `Order`, `What` and `Alert` in en
+   and pt (`{VAR}` shows a threshold's value), the `Thresholds` it reads, the ones it brings
+   (`Declare`: variable, `vigia.yaml` key under `thresholds:`, default, kind) and its message
+   `Texts` in en and pt.
+3. A `_test.go` that runs `<Type>{}.Run` against the fake target.
+
+`TestRegisteredContract` holds every check to that (unique name, both languages, thresholds
+known, a test of its own). The new threshold is a key of `thresholds:` and of `profiles:` at
+once, the overview's box and the checks page show the check, and the next build runs it on
+every host. It is Go, so "it counts" means a new build and deploy; checks loaded at run time
+(scripts, plugins) stay out on purpose: what runs on the hosts is reviewed code.
 
 ## Anti-noise
 
@@ -329,6 +356,7 @@ expansion is refused) and wins over the environment.
 | `thresholds.mem_pct` / `.mem_min_duration` | `90` / `900` | memory threshold / hold (s) |
 | `thresholds.load_factor` | `1.0` | factor over `nproc` |
 | `thresholds.reach_min_duration` | `0` | hold before a host down alerts (s) |
+| `thresholds.files_pct` | `80` | open files threshold, % of the kernel's limit (`0` = off) |
 | `thresholds.renotify` | `21600` | reminder interval (s) |
 | `panel.base_url` | — | the panel's public URL; absent = no panel and no writes |
 | `panel.tokens_file` | `DIR/tokens.json` | the API's tokens |
@@ -573,7 +601,8 @@ The `hosts:` of `vigia.yaml`: `alias`, optional `label` and `profile`.
 - `vm:<node>:<vmid>`: a VM, through `qm guest exec` (needs the qemu guest agent).
 
 `profile` names an entry of `profiles:`, which overrides thresholds for that host, and only
-them: `disk_pct disk_inode_pct mem_pct mem_min_duration load_factor reach_min_duration renotify`.
+them: `disk_pct disk_inode_pct mem_pct mem_min_duration load_factor reach_min_duration renotify`,
+plus the ones checks register (`files_pct`).
 
 ```yaml
 profiles:

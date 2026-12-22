@@ -28,6 +28,26 @@
 <div class="cat"><h2>{{$p.T.sec_problems}}</h2><div class="rule"></div></div>
 {{if .Problems}}{{template "statetable" (dict "P" $p "Rows" .Problems)}}
 {{else}}<div class="card"><p>{{$p.T.no_problems}}</p></div>{{end}}
+{{with .Watch}}
+<div class="cat"><h2>{{$p.T.sec_watch}}</h2><div class="rule"></div></div>
+<p class="dim">{{$p.T.watch_lede}}</p>
+<div class="card table">
+<table>
+  <thead><tr><th>{{$p.T.col_check}}</th><th>{{$p.T.col_measures}}</th><th>{{$p.T.col_alerts_when}}</th></tr></thead>
+  <tbody>{{range .Builtins}}<tr><td class="mono">{{.Names}}</td><td>{{.What}}</td><td>{{.Alert}}</td></tr>{{end}}</tbody>
+</table>
+</div>
+<p class="dim">{{$p.T.watch_declared}}</p>
+<dl class="legend">{{range .Declared}}
+  <div><dt><span class="pill info">{{.Type}}</span> <b>{{.Count}}</b></dt><dd>{{.Text}}</dd></div>{{end}}
+</dl>
+<dl class="legend">
+  <div><dt><b>{{$p.T.watch_how_t}}</b></dt><dd>{{$p.T.watch_how}}</dd></div>
+  <div><dt><b>{{$p.T.watch_kuma_t}}</b></dt><dd>{{$p.T.watch_kuma}}</dd></div>
+  <div><dt><b>{{$p.T.watch_not_t}}</b></dt><dd>{{$p.T.watch_not}}</dd></div>
+</dl>
+<p class="small"><a href="/checks">{{$p.T.watch_more}}</a></p>
+{{end}}
 {{end}}
 {{template "legend" .}}
 {{template "foot" .}}

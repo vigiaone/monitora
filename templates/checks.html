@@ -9,7 +9,7 @@
   <thead><tr><th>{{$p.T.col_check}}</th><th>{{$p.T.col_type}}</th><th>{{$p.T.col_hosts}}</th><th>{{$p.T.col_detail}}</th></tr></thead>
   <tbody>{{range .Checks}}<tr>
     <td>{{.Name}}</td><td>{{if .Builtin}}<span class="pill">{{$p.T.builtin}}</span>{{else}}<span class="pill info">{{.Type}}</span>{{end}}</td>
-    <td>{{.Hosts}}</td><td class="mono">{{.Detail}}</td>
+    <td>{{.Hosts}}</td><td{{if not .Builtin}} class="mono"{{end}}>{{.Detail}}</td>
   </tr>{{end}}</tbody>
 </table>
 </div>

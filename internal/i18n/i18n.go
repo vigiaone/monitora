@@ -121,5 +121,20 @@ func Keys() []string {
 	return out
 }
 
+// Add puts a check's own texts next to the built-in ones (decision 0011). It runs from the
+// check's init (checks.Register); a key already taken or a missing language panics at start.
+// The keys then go through TestTextsInBothLanguages like every other text.
+func Add(m map[string][2]string) {
+	for k, v := range m {
+		if _, ok := texts[k]; ok {
+			panic("i18n: text " + k + " added twice")
+		}
+		if v[0] == "" || v[1] == "" {
+			panic("i18n: text " + k + " needs en and pt")
+		}
+		texts[k] = v
+	}
+}
+
 // Pair returns both texts of a key.
 func Pair(key string) (en, pt string) { t := texts[key]; return t[0], t[1] }

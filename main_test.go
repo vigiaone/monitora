@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
@@ -144,7 +145,7 @@ func TestRunLocal(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	writeConf(t, dir, "settings: {lang: pt}\nhosts: [{alias: local, label: runner}]\n", "VIGIA_LOG=-\n")
-	if out, code := cli(t, dir, "run", "--dry-run", "--claude-fmt"); code != 0 || !strings.Contains(out, "STATE|runner|reach|ssh|OK") || !strings.Contains(out, "SUMMARY|hosts=1|checks=4|") {
+	if out, code := cli(t, dir, "run", "--dry-run", "--claude-fmt"); code != 0 || !strings.Contains(out, "STATE|runner|reach|ssh|OK") || !strings.Contains(out, fmt.Sprintf("SUMMARY|hosts=1|checks=%d|", len(checks.Builtins()))) {
 		t.Errorf("run: %d\n%s", code, out)
 	}
 	if out, code := cli(t, dir, "report"); code != 0 || !strings.Contains(out, "runner  reach") {
@@ -204,7 +205,7 @@ func TestRunSendsEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if lr, ok, err := st.GetLastRun(); err != nil || !ok || lr.Status != "ok" || lr.Run != 3 || lr.Hosts != 1 || lr.Checks != 5 || lr.Events != 1 || lr.At == 0 {
+	if lr, ok, err := st.GetLastRun(); err != nil || !ok || lr.Status != "ok" || lr.Run != 3 || lr.Hosts != 1 || lr.Checks != len(checks.Builtins())+1 || lr.Events != 1 || lr.At == 0 {
 		t.Errorf("last run: %+v %v %v", lr, ok, err)
 	}
 }

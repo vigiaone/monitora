@@ -353,6 +353,18 @@ func ParseTunables(raw map[string]string) (Tunables, error) {
 		bad = append(bad, "LOAD_FACTOR")
 	}
 	t.LoadFactor = f
+	for _, x := range extraThresholds { // registered by checks (decision 0011)
+		v, ok := raw[x.Var]
+		if !ok {
+			v = x.Default
+			if t.Raw != nil {
+				t.Raw[x.Var] = v
+			}
+		}
+		if x.check(v) != nil {
+			bad = append(bad, x.Var)
+		}
+	}
 	if len(bad) > 0 {
 		return t, fmt.Errorf("bad threshold value for %s", strings.Join(bad, ", "))
 	}

@@ -53,7 +53,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 | `internal/vfile` | `vigia.yaml` (decisions 0005, 0010): keys → the variable names monitora uses inside, `panel:`, validation, the last good copy, `Channels` (rule 13); `report.go`: `settings.vigia_central` and `settings.instance` (`ReportSettings`, through `settingVars`) |
 | `internal/inventory` | the `Host` type (vigia.yaml's hosts) and `ShortHostname` |
 | `internal/remote` | ssh_config subset, the SSH pool (one connection per alias, known_hosts enforced), targets, the PVE guard |
-| `internal/checks` | the `Check` interface, built-ins (reach, disk+inode, mem, load), declared checks (`Spec`, vigia.yaml's `checks:`) |
+| `internal/checks` | the `Check` interface, the registry (`registry.go`, decision 0011: each built-in registers itself from its file's `init`), built-ins (reach, disk+inode, mem, load in `checks.go`; files in `files.go`), declared checks (`Spec`, vigia.yaml's `checks:`) |
 | `internal/state` | the state machine (`Step`), the bash-compatible `Key`, the store (PostgreSQL or SQLite, decision 0004), acks, imports, GC; `report.go`: the report queue's table, appended to `schema` and `pgMigrations` |
 | `storedown.go` | alerts about monitora itself (state database down, `vigia.yaml` refused), deduplicated by marker files in DIR |
 | `internal/testdb` | each test's database: SQLite, or PostgreSQL with `GOWEB_TEST_BACKEND=postgres` |
@@ -93,7 +93,8 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
    their `vars`), an entry in `config.Moved` if the variable ever existed, validation in
    `config.load` (errors name the key), the README tables, `vigia.yaml.example` and a test. A new
    secret goes into `watch.env.example` and the README's variable table, never the file. A new
-   per-host threshold also goes into `TunableNames`.
+   per-host threshold also goes into `TunableNames`, unless a check brings it (`Info.Declare`,
+   decision 0011): then the registry does all of that.
 10. **Measured text is untrusted.** `Host.Report` strips control characters; the `Sender`
     defangs "@" and escapes Mattermost markup; URLs shown in messages go through `RedactURL`.
     Keep those three where they are (`TestNoMentionInjection`, `TestControlCharsStripped`,
@@ -133,6 +134,10 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
     `remove this line with report.go` (`TestBuildsWithoutReport` does exactly that, then vets,
     builds and runs the app without goweb/report) and the commented keys in
     `vigia.yaml.example` and `watch.env.example`.
+18. **A built-in check is one file** (decision 0011): its `init` calls `checks.Register` with
+    what it measures, when it alerts, its thresholds and texts (en and pt), and a `_test.go`
+    runs it (`TestRegisteredContract`). Don't add a check anywhere else, and keep a new one's
+    default quiet on a healthy fleet: every host gets it on the next deploy.
 
 ## Releasing
 
