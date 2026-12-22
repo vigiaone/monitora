@@ -128,6 +128,13 @@ func newServer(t *testing.T, clientKey ssh.PublicKey) *testServer {
 	return s
 }
 
+// connections is how many connections the server took, read under its lock.
+func (s *testServer) connections() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conns
+}
+
 func (s *testServer) serve(c net.Conn, cfg *ssh.ServerConfig) {
 	_, chans, reqs, err := ssh.NewServerConn(c, cfg)
 	if err != nil {
@@ -235,13 +242,13 @@ func TestPoolRun(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		p.Run(ctx, "direct", "exit 0", time.Second)
 	}
-	if target.conns != 1 {
-		t.Errorf("target got %d connections, want 1", target.conns)
+	if n := target.connections(); n != 1 {
+		t.Errorf("target got %d connections, want 1", n)
 	}
 	// through the jump host
 	out, rc, err = p.Run(ctx, "behind", "echo via", time.Second)
-	if err != nil || rc != 0 || string(out) != "via\n" || jump.conns != 1 {
-		t.Errorf("jump: %q rc=%d err=%v jumpconns=%d", out, rc, err, jump.conns)
+	if err != nil || rc != 0 || string(out) != "via\n" || jump.connections() != 1 {
+		t.Errorf("jump: %q rc=%d err=%v jumpconns=%d", out, rc, err, jump.connections())
 	}
 	// a host with no key on file is refused (known_hosts is enforced, never learned)
 	if _, rc, err := p.Run(ctx, "unknown", "exit 0", time.Second); rc != RCConnect || err == nil {
