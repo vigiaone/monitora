@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,18 +47,27 @@ QUIET_START=03:00
 	}
 }
 
-func TestLoadPrecedenceAndProfiles(t *testing.T) {
+func TestLoadSecretsAndProfiles(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "watch.env", "DISK_PCT=80\nLOAD_FACTOR=1.5\n")
-	write(t, dir, "profiles.d/small-box.conf", "# loose\nLOAD_FACTOR=2.0\n")
-	write(t, dir, "profiles.d/bad.conf", "SSH_TIMEOUT=3\n")
+	write(t, dir, "watch.env", "MASTODON_TOKEN=from-file\nVIGIA_LOG=-\n")
+	ov := &Overlay{
+		Vars: map[string]string{"DISK_PCT": "80", "LOAD_FACTOR": "1.5", "MASTODON_URL": "https://social.example", "MASTODON_TARGET": "ops",
+			"VIGIA_TOKENS": "db/tokens.json", "VIGIA_AUTH_CONFIG": "/auth/auth.yaml", "VIGIA_BASE_URL": "https://m.example"},
+		Profiles: map[string]map[string]string{"small-box": {"LOAD_FACTOR": "2.0"}, "bad": {"SSH_TIMEOUT": "3"}},
+	}
 	// watch.env wins over the environment (it was sourced after it)
-	c, err := Load(dir, []string{"DISK_PCT=70", "MEM_PCT=95", "HOME=" + dir})
+	c, err := LoadWith(dir, []string{"MASTODON_TOKEN=from-env", "HOME=" + dir}, ov)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Base.DiskPct != 80 || c.Base.MemPct != 95 || c.Base.LoadFactor != 1.5 || c.Base.Renotify != 21600 {
+	if c.MastodonToken != "from-file" || c.LogFile != "-" {
+		t.Errorf("secrets: %q %q", c.MastodonToken, c.LogFile)
+	}
+	if c.Base.DiskPct != 80 || c.Base.MemPct != 90 || c.Base.LoadFactor != 1.5 || c.Base.Renotify != 21600 {
 		t.Errorf("base = %+v", c.Base)
+	}
+	if c.Tokens != filepath.Join(dir, "db", "tokens.json") || c.Get("VIGIA_AUTH_CONFIG") != "/auth/auth.yaml" {
+		t.Errorf("paths: relative under DIR, absolute kept: %q %q", c.Tokens, c.Get("VIGIA_AUTH_CONFIG"))
 	}
 	p, err := c.Profile("small-box")
 	if err != nil || p.LoadFactor != 2.0 || p.DiskPct != 80 || p.Raw["LOAD_FACTOR"] != "2.0" {
@@ -72,15 +82,56 @@ func TestLoadPrecedenceAndProfiles(t *testing.T) {
 	if _, err := c.Profile("bad"); err == nil {
 		t.Error("a profile may only set thresholds")
 	}
-	if c.Lang != "en" || c.Label != "monitora" || c.Hosts != filepath.Join(dir, "hosts.list") {
-		t.Errorf("defaults: %q %q %q", c.Lang, c.Label, c.Hosts)
+	if c.Lang != "en" || c.Label != "monitora" {
+		t.Errorf("defaults: %q %q", c.Lang, c.Label)
+	}
+}
+
+// TestFormerSettingsRefused: 3.0 takes settings only from vigia.yaml. A former setting in the
+// environment or watch.env refuses the start, naming the variable, where it is and its key,
+// never the value.
+func TestFormerSettingsRefused(t *testing.T) {
+	for _, mv := range Moved {
+		dir := t.TempDir()
+		_, err := Load(dir, []string{mv.Var + "=v4lu3-" + mv.Var})
+		if err == nil || !strings.Contains(err.Error(), mv.Var+" is set in the environment") || !strings.Contains(err.Error(), mv.Key) || strings.Contains(err.Error(), "v4lu3") {
+			t.Errorf("%s in the environment: %v", mv.Var, err)
+		}
+		write(t, dir, "watch.env", mv.Var+"=v4lu3\n")
+		_, err = Load(dir, nil)
+		if err == nil || !strings.Contains(err.Error(), mv.Var+" is set in watch.env") || strings.Contains(err.Error(), "v4lu3") {
+			t.Errorf("%s in watch.env: %v", mv.Var, err)
+		}
+	}
+	// the secrets and where things are stay
+	env := []string{"MASTODON_TOKEN=x", "MATTERMOST_WEBHOOK=https://chat.example/hooks/x", "NTFY_TOPIC=t", "NTFY_TOKEN=x",
+		"VIGIA_KUMA_PUSH_URL=https://kuma.example/api/push/x", "VIGIA_CENTRAL_TOKEN=x", "VIGIA_SECRET=x", "VIGIA_AUTH_KEY=x",
+		"VIGIA_LOGIN_CLIENT_ID=x", "VIGIA_LOGIN_CLIENT_SECRET=x", "VIGIA_DB=x", "VIGIA_CONFIG=x", "VIGIA_DIR=x", "VIGIA_LOG=-", "VIGIA_LISTEN=:9090"}
+	ov := &Overlay{Vars: map[string]string{"MASTODON_URL": "https://social.example", "MASTODON_TARGET": "ops", "NTFY_URL": "https://ntfy.example"}}
+	if _, err := LoadWith(t.TempDir(), env, ov); err != nil {
+		t.Errorf("secrets refused: %v", err)
+	}
+}
+
+func TestLoadForAlertKeepsCompleteChannels(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "watch.env", "VIGIA_LANG=pt\nMASTODON_TOKEN=x\nMATTERMOST_WEBHOOK=https://chat.example/hooks/x\nNTFY_TOPIC=t\n")
+	c := LoadForAlert(dir, nil, &Overlay{Vars: map[string]string{"NTFY_URL": "https://ntfy.example", "VIGIA_LANG": "pt"}})
+	if c == nil || c.MastodonToken != "" || c.MattermostHook == "" || c.NtfyTopic != "t" || c.Lang != "pt" {
+		t.Errorf("alert config = %+v", c)
 	}
 }
 
 func TestLoadRejects(t *testing.T) {
-	for _, env := range [][]string{
-		{"DISK_PCT=lots"}, {"VIGIA_LANG=fr"}, {"QUIET_START=25:00"}, {"MASTODON_TOKEN=x"}, {"NTFY_TOPIC=x"}, {"VIGIA_PARALLEL=0"},
+	for _, vars := range []map[string]string{
+		{"DISK_PCT": "lots"}, {"VIGIA_LANG": "fr"}, {"QUIET_START": "25:00"}, {"VIGIA_PARALLEL": "0"},
+		{"VIGIA_BASE_URL": "https://m.example"},
 	} {
+		if _, err := LoadWith(t.TempDir(), nil, &Overlay{Vars: vars}); err == nil {
+			t.Errorf("accepted %v", vars)
+		}
+	}
+	for _, env := range [][]string{{"MASTODON_TOKEN=x"}, {"NTFY_TOPIC=x"}, {"MATTERMOST_WEBHOOK=http://x"}} {
 		if _, err := Load(t.TempDir(), env); err == nil {
 			t.Errorf("accepted %v", env)
 		}

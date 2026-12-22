@@ -1,7 +1,8 @@
 // Package vfile reads vigia.yaml (decision 0005): the settings, thresholds, profiles, hosts,
-// checks and permanent acks in one file that a pipeline writes. Secrets and paths are not in
-// it: they stay in watch.env or the environment, and the file refuses any key it does not know.
-// Each setting stands for one watch.env variable and goes through the same checks.
+// checks, permanent acks and serve's panel in one file that a pipeline writes. Since 3.0 it is
+// the only place for a setting: secrets stay in watch.env or the environment (with where things
+// are: VIGIA_DB, VIGIA_CONFIG, VIGIA_DIR, VIGIA_LOG, VIGIA_LISTEN), and the file refuses any key
+// it does not know. Each setting stands for one variable name and goes through config's checks.
 //
 // monitora must keep watching when someone commits a broken file, so the last accepted body is
 // kept next to it (a file, not the database: the database may be what is down). A refused file
@@ -21,6 +22,7 @@ import (
 	"strings"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"go.yaml.in/yaml/v3"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
@@ -60,7 +62,8 @@ func (t Thresholds) vars() map[string]string {
 	return out
 }
 
-// Settings are the global ones. Each stands for the variable named in its comment.
+// Settings are the global ones. Each stands for the variable named in its comment (the name
+// monitora uses inside; since 3.0 only this file may set it).
 type Settings struct {
 	Lang        *string `yaml:"lang,omitempty"`         // VIGIA_LANG
 	Label       *string `yaml:"label,omitempty"`        // WATCH_LABEL
@@ -78,15 +81,47 @@ type Settings struct {
 		PVEExec     *string `yaml:"pve_exec,omitempty"`      // PVE_EXEC_TIMEOUT
 		PVELockWait *string `yaml:"pve_lock_wait,omitempty"` // PVE_LOCK_WAIT
 	} `yaml:"timeouts,omitempty"`
-	// The channels (Mastodon URL, target and token, ntfy, Mattermost) stay in watch.env, next
-	// to their tokens: a refused file with no good copy must still be able to alert from
-	// watch.env alone (rule 13).
+	SSH *struct {
+		Config     *string `yaml:"config,omitempty"`      // VIGIA_SSH_CONFIG (relative: under DIR)
+		KnownHosts *string `yaml:"known_hosts,omitempty"` // VIGIA_KNOWN_HOSTS, space-separated
+	} `yaml:"ssh,omitempty"`
+	// The channels' addresses; their secrets (MASTODON_TOKEN, NTFY_TOPIC, NTFY_TOKEN,
+	// MATTERMOST_WEBHOOK) stay in watch.env. A refused file with no good copy still lends these
+	// keys to the alert that says so (Channels, rule 13).
 	Mastodon *struct {
+		URL      *string `yaml:"url,omitempty"`       // MASTODON_URL
+		Target   *string `yaml:"target,omitempty"`    // MASTODON_TARGET
 		MaxChars *string `yaml:"max_chars,omitempty"` // MASTODON_MAX_CHARS
 	} `yaml:"mastodon,omitempty"`
+	Ntfy *struct {
+		URL *string `yaml:"url,omitempty"` // NTFY_URL
+	} `yaml:"ntfy,omitempty"`
 	// The central platform, as the family's other apps: vigia_central and instance, in
 	// report.go.
 	ReportSettings `yaml:",inline"` // remove this line with report.go
+}
+
+// Panel is what `monitora serve` reads: the API's tokens and the panel. The sign-in is goweb's
+// providers file (named here, never inlined: its provider ids name people's sessions), and its
+// secrets stay in the environment under the names the providers file gives.
+type Panel struct {
+	BaseURL        *string `yaml:"base_url,omitempty"`        // VIGIA_BASE_URL: the panel is off without it
+	TokensFile     *string `yaml:"tokens_file,omitempty"`     // VIGIA_TOKENS (relative: under DIR)
+	TrustedProxies *string `yaml:"trusted_proxies,omitempty"` // VIGIA_TRUSTED_PROXIES: whose X-Forwarded-For to believe
+	SignIn         *struct {
+		ProvidersFile *string `yaml:"providers_file,omitempty"` // VIGIA_AUTH_CONFIG (relative: under DIR)
+		SessionsFile  *string `yaml:"sessions_file,omitempty"`  // VIGIA_SESSIONS_FILE (default: beside the tokens)
+	} `yaml:"sign_in,omitempty"`
+}
+
+func (p Panel) vars(set func(k string, v *string)) {
+	set("VIGIA_BASE_URL", p.BaseURL)
+	set("VIGIA_TOKENS", p.TokensFile)
+	set("VIGIA_TRUSTED_PROXIES", p.TrustedProxies)
+	if s := p.SignIn; s != nil {
+		set("VIGIA_AUTH_CONFIG", s.ProvidersFile)
+		set("VIGIA_SESSIONS_FILE", s.SessionsFile)
+	}
 }
 
 // settingVars are the optional parts' settings (report.go: vigia_central, instance), as
@@ -116,8 +151,17 @@ func (s Settings) vars() map[string]string {
 		set("PVE_EXEC_TIMEOUT", t.PVEExec)
 		set("PVE_LOCK_WAIT", t.PVELockWait)
 	}
+	if x := s.SSH; x != nil {
+		set("VIGIA_SSH_CONFIG", x.Config)
+		set("VIGIA_KNOWN_HOSTS", x.KnownHosts)
+	}
 	if m := s.Mastodon; m != nil {
+		set("MASTODON_URL", m.URL)
+		set("MASTODON_TARGET", m.Target)
 		set("MASTODON_MAX_CHARS", m.MaxChars)
+	}
+	if n := s.Ntfy; n != nil {
+		set("NTFY_URL", n.URL)
 	}
 	for _, f := range settingVars {
 		f(s, set)
@@ -144,6 +188,7 @@ type Ack struct {
 // doc is the file as written.
 type doc struct {
 	Settings   Settings              `yaml:"settings,omitempty"`
+	Panel      Panel                 `yaml:"panel,omitempty"`
 	Thresholds Thresholds            `yaml:"thresholds,omitempty"`
 	Profiles   map[string]Thresholds `yaml:"profiles,omitempty"`
 	Hosts      []Host                `yaml:"hosts"`
@@ -194,9 +239,9 @@ func Path(dir string, environ []string) string {
 	return p
 }
 
-// Load reads and validates the file at path. It returns nil, nil when there is no file (monitora
-// then reads hosts.list, profiles.d/ and checks.toml). Nothing falls back here: the caller
-// decides (LastGood), because only it can tell whether the settings also pass with watch.env.
+// Load reads and validates the file at path. It returns nil, nil when there is no file (3.0
+// refuses to start then: the caller says so). Nothing falls back here: the caller decides
+// (LastGood), because only it can tell whether the settings also pass with watch.env.
 func Load(path string) (*File, error) {
 	body, err := confkit.Read(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -228,7 +273,42 @@ func LastGood(path string, refused error) (*File, error) {
 	return f, nil
 }
 
-// Overlay is what the file sets over watch.env; nil for no file.
+// Channels reads only what the alert about a refused configuration needs (rule 13): the
+// channels' addresses, the language and the label, from the last good copy, else from the file
+// at path, leniently (anything else in it is ignored, and a value is only used if config takes
+// it). nil when neither can be read. Only that alert uses it.
+func Channels(path string) *config.Overlay {
+	var y struct {
+		Settings struct {
+			Lang     *string `yaml:"lang"`
+			Label    *string `yaml:"label"`
+			Mastodon struct {
+				URL    *string `yaml:"url"`
+				Target *string `yaml:"target"`
+			} `yaml:"mastodon"`
+			Ntfy struct {
+				URL *string `yaml:"url"`
+			} `yaml:"ntfy"`
+		} `yaml:"settings"`
+	}
+	for _, p := range []string{filepath.Join(filepath.Dir(path), LastGoodName), path} {
+		body, err := confkit.Read(p)
+		if err != nil || yaml.Unmarshal(body, &y) != nil {
+			continue
+		}
+		vars := map[string]string{}
+		for k, v := range map[string]*string{"VIGIA_LANG": y.Settings.Lang, "WATCH_LABEL": y.Settings.Label,
+			"MASTODON_URL": y.Settings.Mastodon.URL, "MASTODON_TARGET": y.Settings.Mastodon.Target, "NTFY_URL": y.Settings.Ntfy.URL} {
+			if v != nil {
+				vars[k] = *v
+			}
+		}
+		return &config.Overlay{Vars: vars}
+	}
+	return nil
+}
+
+// Overlay is the file's settings and profiles; nil for no file.
 func (f *File) Overlay() *config.Overlay {
 	if f == nil {
 		return nil
@@ -279,6 +359,15 @@ func Parse(body []byte) (*File, error) {
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Sprintf(format, a...)) }
 
 	ov := &config.Overlay{Vars: d.Settings.vars(), Profiles: map[string]map[string]string{}}
+	panelVars := map[string]string{}
+	d.Panel.vars(func(k string, v *string) {
+		if v != nil {
+			panelVars[k] = *v
+		}
+	})
+	for k, v := range panelVars {
+		ov.Vars[k] = v
+	}
 	for k, v := range d.Thresholds.vars() {
 		ov.Vars[k] = v
 	}
@@ -355,7 +444,7 @@ func Parse(body []byte) (*File, error) {
 	for _, s := range []struct {
 		name string
 		set  bool
-	}{{"settings", len(d.Settings.vars()) > 0}, {"thresholds", len(d.Thresholds.vars()) > 0},
+	}{{"settings", len(d.Settings.vars()) > 0}, {"panel", len(panelVars) > 0}, {"thresholds", len(d.Thresholds.vars()) > 0},
 		{"profiles", len(d.Profiles) > 0}, {"hosts", len(d.Hosts) > 0}, {"checks", len(d.Checks) > 0}, {"acks", len(d.Acks) > 0}} {
 		if s.set {
 			f.Sets = append(f.Sets, s.name)
@@ -378,7 +467,7 @@ func Parse(body []byte) (*File, error) {
 func fileNames(msg string) string {
 	pairs := []string{"config: ", ""}
 	// longest first, so MASTODON_MAX_CHARS is not caught by a shorter name
-	keys := append([]struct{ Var, Key string }(nil), fileKeys...)
+	keys := append([]struct{ Var, Key string }(nil), config.Moved...)
 	sort.Slice(keys, func(i, j int) bool { return len(keys[i].Var) > len(keys[j].Var) })
 	for _, fk := range keys {
 		pairs = append(pairs, fk.Var, fk.Key)

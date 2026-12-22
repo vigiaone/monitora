@@ -8,14 +8,14 @@ Before a merge request, run `scripts/pre-pr.sh` (the pipeline's gates, locally, 
 
 ## What it is
 
-A Go fleet watcher run from a timer (every ~20 min) on a runner host. It reads an inventory
-(`vigia.yaml`, or the older `hosts.list`), runs the built-in checks and the ones declared there against each host
+A Go fleet watcher run from a timer (every ~20 min) on a runner host. It reads its inventory
+and every setting from `vigia.yaml` (secrets from `watch.env`), runs the built-in checks and the ones declared there against each host
 (`local`, ssh, `lxc:<node>:<vmid>` through `pct exec`, `vm:<node>:<vmid>` through
 `qm guest exec`), keeps a state per host+check+subject in PostgreSQL or SQLite, and notifies (Mastodon DM,
 Mattermost, ntfy) only when a state changes, plus periodic reminders.
 
 `monitora serve` (2.1) is the API under `/api/v1` (goweb's API standard): it reads the state
-`run` stored and never measures or sends. With `VIGIA_BASE_URL` (2.4) it adds the panel behind
+`run` stored and never measures or sends. With `panel.base_url` (2.4) it adds the panel behind
 goweb's sign-in and three writes (ack, unack, run now; decision 0006). The Bash version (`watch.sh`,
 `lib/common.sh`, `checks.d/`) stays one more release as the oracle for the state-machine test.
 Still not built, on purpose: a `worker` on goweb `jobs` (decision 0009: `run` needs the
@@ -40,7 +40,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 
 | Path | What it holds |
 |---|---|
-| `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token/user, lock, quiet window, logging, heartbeat, the last run for the API; the optional parts' hooks (`quietRuns`, `runEnds`) |
+| `main.go` | the CLI: run/report/ack/unack/acks/import/config/serve/token/user (`localAccounts`: the providers file's local provider), lock, quiet window, logging, heartbeat, the last run for the API; the optional parts' hooks (`quietRuns`, `runEnds`) |
 | `report.go` | reporting to vigia, the central platform (goweb/report): the state after each run, queued once per run in the database and sent by the run (decision 0008), plugged in from its `init` (rule 17); its settings are `internal/config/report.go` and `internal/vfile/report.go`, its queue table `internal/state/report.go` |
 | `serve.go` | `monitora serve`: the API's reads on goweb's `api.Router` behind goweb's bearer guard (`Auth.RequireBearer` with the panel, so a local account's tokens end with it; `auth.RequireBearer` without), headers, the server; `newServer` turns the panel on |
 | `panel.go`, `panel_i18n.go`, `templates/`, `assets/` | the panel: pages, language, every page text in pt and en; `assets/style.css`, `assets/fonts/` and `VISUAL.md` are open/base/ui's copies (never edited here), `assets/monitora.css` is ours |
@@ -49,18 +49,18 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `Dockerfile` | the image, `serve` only (`run` needs the operator's ssh keys and stays on the host) |
 | `docker-compose.yml`, `.env.example`, `contrib/initdb/` | the install the README walks through: `serve` + PostgreSQL (database and role made on first boot); `run` stays in the host's crontab |
-| `internal/config` | defaults < env < `watch.env` < `vigia.yaml` < profile; `watch.env` and profiles parsed without a shell; `report.go`: the `VIGIA_CENTRAL_*` and `VIGIA_INSTANCE_NAME` settings (`Reporting`, `Central`, through `loads`) |
-| `internal/vfile` | `vigia.yaml` (decision 0005): keys → variables, validation, the last good copy, `config import` (`convert.go`); `report.go`: `settings.vigia_central` and `settings.instance` (`ReportSettings`, through `settingVars`) |
-| `internal/inventory` | `hosts.list` |
+| `internal/config` | secrets (environment < `watch.env`, parsed without a shell) + `vigia.yaml`'s overlay (decision 0010); `Moved`: every former setting variable and its key, refused in the environment and `watch.env`; `LoadForAlert` (rule 13 only); `report.go`: the central platform's settings (`Reporting`, `Central`, through `loads`) |
+| `internal/vfile` | `vigia.yaml` (decisions 0005, 0010): keys → the variable names monitora uses inside, `panel:`, validation, the last good copy, `Channels` (rule 13); `report.go`: `settings.vigia_central` and `settings.instance` (`ReportSettings`, through `settingVars`) |
+| `internal/inventory` | the `Host` type (vigia.yaml's hosts) and `ShortHostname` |
 | `internal/remote` | ssh_config subset, the SSH pool (one connection per alias, known_hosts enforced), targets, the PVE guard |
-| `internal/checks` | the `Check` interface, built-ins (reach, disk+inode, mem, load), declared checks from `checks.toml` |
+| `internal/checks` | the `Check` interface, built-ins (reach, disk+inode, mem, load), declared checks (`Spec`, vigia.yaml's `checks:`) |
 | `internal/state` | the state machine (`Step`), the bash-compatible `Key`, the store (PostgreSQL or SQLite, decision 0004), acks, imports, GC; `report.go`: the report queue's table, appended to `schema` and `pgMigrations` |
 | `storedown.go` | alerts about monitora itself (state database down, `vigia.yaml` refused), deduplicated by marker files in DIR |
 | `internal/testdb` | each test's database: SQLite, or PostgreSQL with `GOWEB_TEST_BACKEND=postgres` |
 | `internal/sweep` | parallel collection in inventory order, `Apply` (state machine over observations), the report table |
 | `internal/alert` | digest, Mastodon thread split, ntfy mapping, Kuma push, the `Sender` (channels are goweb `notify`) |
 | `internal/i18n` | every text in en and pt (pt = bolha-watch's texts byte for byte) |
-| `vigia.yaml.example`, `checks.toml.example`, `watch.env.example`, `hosts.list.example` | templates for the local files (`TestExampleParses`) |
+| `vigia.yaml.example`, `auth.yaml.example`, `watch.env.example` | templates for the local files (`TestExampleParses`); `hosts.list.example` and `profiles.d/` are the bash oracle's |
 | `docs/decisions/` | decisions that are expensive to change |
 
 ## Rules a change must keep
@@ -80,15 +80,20 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
    one at a time; the guard string (`remote.GuardCommand`, pinned by a test) is shared with the
    bash version, so both must agree while both exist.
 6. **known_hosts is enforced and never written.**
-7. **Secrets only in `watch.env`** (chmod 600, gitignored), never in logs or errors (URLs are
-   reduced to scheme://host). No host name, URL or IP of a real fleet in the repository:
-   `vigia.yaml`, `checks.toml`, `hosts.list`, `state.db` are gitignored; examples use placeholders.
+7. **Secrets only in `watch.env` or the environment** (chmod 600, gitignored), never in logs or
+   errors (URLs are reduced to scheme://host), and **only secrets there** (decision 0010): with
+   where things are (`VIGIA_DB`, `VIGIA_CONFIG`, `VIGIA_DIR`, `VIGIA_LOG`, `VIGIA_LISTEN`), nothing
+   else; a former setting there refuses the start naming its key, never the value
+   (`TestFormerSettingsRefused`, `TestFormerSettingRefusesTheStart`). No host name, URL or IP of a
+   real fleet in the repository: `vigia.yaml`, `auth.yaml`, `state.db` are gitignored; examples
+   use placeholders.
 8. **Both languages**: every text in `internal/i18n` in en and pt (`TestTextsInBothLanguages`).
    Changing a pt text changes what people already receive: don't, unless that is the point.
-9. **New settings** are validated in `config.LoadWith`, listed in the README table and
-   `watch.env.example`, and, unless secret or a path, get a key in `vfile.fileKeys`, the
-   `Settings`/`Thresholds` structs, `vigia.yaml.example` and a test. A new per-host threshold
-   also goes into `TunableNames`.
+9. **New settings** get a key in `vigia.yaml` (the `Settings`/`Thresholds`/`Panel` structs and
+   their `vars`), an entry in `config.Moved` if the variable ever existed, validation in
+   `config.load` (errors name the key), the README tables, `vigia.yaml.example` and a test. A new
+   secret goes into `watch.env.example` and the README's variable table, never the file. A new
+   per-host threshold also goes into `TunableNames`.
 10. **Measured text is untrusted.** `Host.Report` strips control characters; the `Sender`
     defangs "@" and escapes Mattermost markup; URLs shown in messages go through `RedactURL`.
     Keep those three where they are (`TestNoMentionInjection`, `TestControlCharsStripped`,
@@ -99,7 +104,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
     ack (`Active`, never `ActiveAck`). The only writes are `actions.go`'s: ack a key the state
     has, remove a database ack, store a run request; the panel and the API call the same
     functions. serve never takes the lock, measures or sends, holds no channel token or ssh key
-    and needs no `watch.env`. Every `/api/` route needs a token (`TestAPIContract`,
+    and needs no `watch.env` (its own secrets come with `-e`). Every `/api/` route needs a token (`TestAPIContract`,
     `TestAPIContractWithPanel`); a write needs its scope, never a session
     (`TestAPIWritesNeedScope`); every page needs a session (`TestPanelNeedsSignIn`), every POST
     goweb's CSRF, and editor level. URLs go through `RedactURL`.
@@ -108,11 +113,12 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
     PostgreSQL table or column is a new migration in `pgMigrations`. Run the tests on both:
     `GOWEB_TEST_BACKEND=postgres GOWEB_TEST_POSTGRES=postgres://... go test -p 1 ./...`.
 13. **A broken state database or config file still alerts** (`TestStoreDownStillAlerts`,
-    `TestConfigRefusedStillAlerts`): never let either end a run silently. Only `run` writes
+    `TestConfigRefusedStillAlerts`, `TestFormerSettingRefusesTheStart`): never let either end a
+    run silently; with nothing usable the alert takes its channels from `vfile.Channels` and
+    `config.LoadForAlert`. Only `run` writes
     `.vigia.yaml.lastgood`, after the whole configuration passed.
 14. **The file wins and is read-only** (decision 0005): its acks are never deleted by a
-    recovery, `unack` or the API (`TestRunFromYAML`); `config import` never renames a label
-    (`TestConfigImportReadsTheSame`).
+    recovery, `unack` or the API (`TestRunFromYAML`).
 15. **The panel is the family's look** (VISUAL.md, open/base/ui's `check.sh` passes): pt and en
     for every text (`TestPanelTextsInBothLanguages`), nothing inline, strict CSP
     (`TestPanelPages`), what the file holds shown locked.
@@ -122,7 +128,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
     `internal/vfile/report.go`, each plugged in from its `init` through the hooks in
     `main.go` (`quietRuns`, `runEnds`), `internal/config` (`loads`), `internal/state` (`schema`,
     `pgMigrations`) and `internal/vfile` (`settingVars`); nothing else calls them. Off without
-    `VIGIA_CENTRAL_URL`; reporting never fails a run. **To remove it**: delete those four files
+    `settings.vigia_central.url`; reporting never fails a run. **To remove it**: delete those four files
     and `report_test.go` (not `internal/sweep/report.go`, the terminal table), the lines marked
     `remove this line with report.go` (`TestBuildsWithoutReport` does exactly that, then vets,
     builds and runs the app without goweb/report) and the commented keys in
@@ -131,8 +137,8 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 ## Releasing
 
 `VERSION` holds `X.Y.Z`; CI adds the build number (`X.Y.Z-BUILD`) and keeps a linux/amd64 binary
-as an artifact. Fix = patch, new check type or option = minor, a changed inventory, `watch.env`
-or `checks.toml` format = major. Every version needs its `## X.Y.Z — YYYY-MM-DD` entry in
+as an artifact. Fix = patch, new check type or option = minor, a changed `vigia.yaml` or
+`watch.env` format = major. Every version needs its `## X.Y.Z — YYYY-MM-DD` entry in
 `CHANGELOG.md` (`TestChangelogHasVersion`). Docs, CI or tests alone need no bump.
 
 ## Security checks
@@ -140,5 +146,5 @@ or `checks.toml` format = major. Every version needs its `## X.Y.Z — YYYY-MM-D
 CI runs the shared security stage from `open/base/ci-templates` (betterleaks, govulncheck and trivy
 block; gosec, semgrep, hadolint, yamllint, shellcheck and poutine inform), then vet, gofmt, the tests and
 govulncheck. For a gosec false positive use a narrow `#nosec G### -- reason`. Commands sent to
-hosts are built only from validated config (`checks.toml` values are checked against narrow
+hosts are built only from validated config (`checks:` values are checked against narrow
 patterns before they reach a shell).

@@ -568,7 +568,7 @@ func (s *server) pageConfig(w http.ResponseWriter, r *http.Request) {
 		Channels             []state.Channel // as the last run saw them (nil = not recorded yet)
 		Quiet                string
 	}
-	v := vcfg{Source: "legacy", Lang: s.app.cfg.Lang, Label: s.app.cfg.Label, Database: dbKind(s.app.cfg.DB)}
+	v := vcfg{Source: "file", Lang: s.app.cfg.Lang, Label: s.app.cfg.Label, Database: dbKind(s.app.cfg.DB)}
 	if f := s.app.file.Load(); f != nil {
 		v.Source, v.Digest, v.FromLastGood, v.Sets = "file", f.Digest, f.FromLastGood, f.Sets
 	}

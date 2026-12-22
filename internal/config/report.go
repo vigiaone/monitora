@@ -15,7 +15,7 @@ func init() {
 		c.CentralURL = strings.TrimSpace(get("VIGIA_CENTRAL_URL", ""))
 		c.CentralTokenEnv = strings.TrimSpace(get("VIGIA_CENTRAL_TOKEN_ENV", ""))
 		c.Instance = get("VIGIA_INSTANCE_NAME", "")
-		return c.Central().Check("VIGIA_CENTRAL")
+		return c.Central().Check("settings.vigia_central")
 	})
 }
 

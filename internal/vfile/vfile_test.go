@@ -1,7 +1,6 @@
 package vfile
 
 import (
-	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/inventory"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,7 +78,7 @@ func TestParseRefuses(t *testing.T) {
 		"bad check":        "hosts: [{alias: a}]\nchecks: [{name: x, type: unit, hosts: [a]}]\n",
 		"bad ack mode":     "hosts: [{alias: a}]\nacks: [{host: a, check: disk, subject: /, mode: forever}]\n",
 		"ack twice":        "hosts: [{alias: a}]\nacks: [{host: a, check: disk, subject: /}, {host: a, check: disk, subject: /}]\n",
-		"channel in file":  "hosts: [{alias: a}]\nsettings: {mastodon: {url: \"https://m.example\"}}\n",
+		"channel token":    "hosts: [{alias: a}]\nsettings: {ntfy: {topic: x}}\n",
 		"two documents":    "hosts: [{alias: a}]\n---\nhosts: [{alias: b}]\n",
 		"profile defaults": "hosts: [{alias: a}]\nprofiles: {default: {disk_pct: \"90\"}}\n",
 	}
@@ -168,17 +167,54 @@ func TestExampleParses(t *testing.T) {
 	}
 }
 
-// local's label is always written: serve runs in a container with another host name.
-func TestConvertWritesLocalLabel(t *testing.T) {
-	body, _, _, err := Convert(Old{Local: "runner", Hosts: []inventory.Host{{Alias: "local", Label: "runner", Line: 1}, {Alias: "web-1", Label: "web-1", Line: 2}}})
+func TestPanelAndChannels(t *testing.T) {
+	f, err := Parse([]byte(`settings:
+  mastodon: {url: "https://social.example", target: ops}
+  ntfy: {url: "https://ntfy.example"}
+  ssh: {config: ssh/config, known_hosts: "ssh/known_hosts /etc/ssh/ssh_known_hosts"}
+panel:
+  base_url: https://monitora.example
+  tokens_file: db/tokens.json
+  trusted_proxies: 127.0.0.1
+  sign_in: {providers_file: /auth/auth.yaml, sessions_file: db/sessions.json}
+hosts: [{alias: a}]
+`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := Parse(body)
-	if err != nil {
-		t.Fatal(err)
+	for k, want := range map[string]string{"MASTODON_URL": "https://social.example", "MASTODON_TARGET": "ops", "NTFY_URL": "https://ntfy.example",
+		"VIGIA_SSH_CONFIG": "ssh/config", "VIGIA_BASE_URL": "https://monitora.example", "VIGIA_TOKENS": "db/tokens.json",
+		"VIGIA_TRUSTED_PROXIES": "127.0.0.1", "VIGIA_AUTH_CONFIG": "/auth/auth.yaml", "VIGIA_SESSIONS_FILE": "db/sessions.json"} {
+		if got := f.Overlay().Vars[k]; got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
 	}
-	if f.Hosts[0].Label != "runner" || !strings.Contains(string(body), "label: runner") || strings.Contains(string(body), "label: web-1") {
-		t.Errorf("%s", body)
+	if !strings.Contains(strings.Join(f.Sets, ","), "panel") {
+		t.Errorf("sets = %v", f.Sets)
+	}
+	// the panel without its sign-in is refused, naming the key
+	_, err = Parse([]byte("panel: {base_url: https://monitora.example}\nhosts: [{alias: a}]\n"))
+	if err == nil || !strings.Contains(err.Error(), "panel.sign_in.providers_file") {
+		t.Errorf("err = %v", err)
+	}
+	// providers are never inlined
+	if _, err := Parse([]byte("panel: {sign_in: {providers: [{id: local}]}}\nhosts: [{alias: a}]\n")); err == nil {
+		t.Error("inline providers accepted")
+	}
+}
+
+func TestChannelsFromARefusedFile(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, Name)
+	if Channels(p) != nil {
+		t.Error("no file: nil")
+	}
+	_ = os.WriteFile(p, []byte("settings: {lang: pt, mastodon: {url: \"https://social.example\", target: ops}, typo: 1}\nhosts: [{alias: \"bad alias\"}]\n"), 0o600)
+	if _, err := Load(p); err == nil {
+		t.Fatal("broken file accepted")
+	}
+	ov := Channels(p)
+	if ov == nil || ov.Vars["MASTODON_URL"] != "https://social.example" || ov.Vars["MASTODON_TARGET"] != "ops" || ov.Vars["VIGIA_LANG"] != "pt" {
+		t.Errorf("channels = %+v", ov)
 	}
 }

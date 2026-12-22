@@ -1,6 +1,6 @@
 # 0005. One vigia.yaml for settings, hosts, checks and permanent acks
 
-- Status: Accepted
+- Status: Accepted (its "over watch.env" fallback and the old files: superseded by 0010)
 - Date: 2026-12-18
 
 ## Context

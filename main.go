@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -43,17 +44,18 @@ const usage = `usage: monitora <command> [--dir DIR] [options]
   import [--state DIR] [--acks DIR]  import the bash version's state/ and acks/ (default: DIR/state, DIR/acks)
   import-sqlite <file>             copy a SQLite state.db into the empty PostgreSQL database of $VIGIA_DB
                                    (takes the run lock: no run starts while it copies)
-  config                           validate the configuration (vigia.yaml, or the old files) and the ssh config
-  config import                    print the vigia.yaml equivalent to watch.env, hosts.list, profiles.d/, checks.toml
-  serve [--healthcheck]            the API on $VIGIA_LISTEN (default :8080); with VIGIA_BASE_URL also the panel
+  config                           validate the configuration (vigia.yaml and watch.env) and the ssh config
+  serve [--healthcheck]            the API on $VIGIA_LISTEN (default :8080); with panel.base_url also the panel
   run --if-requested               a run only if the panel or the API asked for one (for a minute timer)
   token add <name> [--days N] [--scope acks:write] [--scope runs:write] | list | revoke <id>
-                                   the API's tokens ($VIGIA_TOKENS, default DIR/tokens.json); no scope = read only
-  user add <name> viewer|editor|admin | list | ...   the panel's local accounts (VIGIA_AUTH=local)
+                                   the API's tokens (panel.tokens_file, default DIR/tokens.json); no scope = read only
+  user add <name> viewer|editor|admin | list | ...   the panel's local accounts (the providers file's local provider)
   version
 
-DIR (default $VIGIA_DIR, else the current directory) holds watch.env (secrets), vigia.yaml
-(or the older hosts.list, profiles.d/, checks.toml) and state.db.
+DIR (default $VIGIA_DIR, else the current directory) holds vigia.yaml ($VIGIA_CONFIG names
+another), watch.env and state.db. Every setting is in vigia.yaml; the environment and watch.env
+hold only secrets and where things are (VIGIA_DB, VIGIA_CONFIG, VIGIA_DIR, VIGIA_LOG,
+VIGIA_LISTEN): a former setting there refuses the start and names its key.
 `
 
 func main() {
@@ -92,32 +94,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	vpath := vfile.Path(abs, os.Environ())
 	cfg, vf, err := loadConfig(abs, vpath)
+	code := 1
+	if err == nil && vf == nil {
+		code = 2
+		// 3.0 reads only vigia.yaml: refusing a DIR without one also keeps an ack typed in the
+		// wrong directory out of a state.db the timer does not read
+		err = fmt.Errorf("%s not found: run in monitora's directory or pass --dir (or set VIGIA_DIR); since 3.0 monitora reads only vigia.yaml (monitora 2.9's `config import` converts hosts.list, profiles.d/ and checks.toml)", vpath)
+	}
 	if err != nil {
-		// nothing usable: say so where people look, not only on stderr (rule 13)
+		// nothing usable: say so where people look, not only on stderr (rule 13), with the
+		// channels watch.env and whatever of the file can still be read make complete
 		if cmd == "run" && !*dry {
-			if base, berr := config.Load(abs, os.Environ()); berr == nil {
-				a := &app{cfg: base, lang: i18n.Lang(base.Lang), stdout: stdout, stderr: stderr, quiet: *claude}
-				a.log("%v", err)
-				a.selfAlert(context.Background(), configMarker, configSubject, a.lang.T("config.refused.none"))
-				a.heartbeat("down", "configuration refused", time.Now())
-			}
+			base := config.LoadForAlert(abs, os.Environ(), vfile.Channels(vpath))
+			a := &app{cfg: base, lang: i18n.Lang(base.Lang), stdout: stdout, stderr: stderr, quiet: *claude}
+			a.log("%v", err)
+			a.selfAlert(context.Background(), configMarker, configSubject, a.lang.T("config.refused.none"))
+			a.heartbeat("down", "configuration refused", time.Now())
 		}
 		fmt.Fprintln(stderr, err)
-		return 1
+		return code
 	}
 	app := &app{cfg: cfg, filePath: vpath, lang: i18n.Lang(cfg.Lang), stdout: stdout, stderr: stderr, quiet: *claude}
 	app.file.Store(vf)
-	if vf != nil && vf.Err != nil {
+	if vf.Err != nil {
 		app.log("%v — running on the last good copy", vf.Err)
 	} else if cmd == "run" && !*dry {
 		vf.Keep() // the whole config passed: this file is the one to fall back on
-	}
-	// watch.sh kept its acks next to itself; monitora uses DIR. Refuse a DIR without an
-	// inventory, so an ack typed in the wrong directory never lands in a state.db the timer
-	// does not read.
-	if _, err := os.Stat(cfg.Hosts); vf == nil && err != nil && cmd != "version" { // #nosec G703 -- the operator's own inventory path
-		fmt.Fprintf(stderr, "%s not found: run in monitora's directory or pass --dir (or set VIGIA_DIR)\n", cfg.Hosts)
-		return 2
 	}
 	switch cmd {
 	case "run":
@@ -142,14 +144,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "import-sqlite":
 		return app.importSQLite(fs.Args())
 	case "config":
-		if len(fs.Args()) > 0 && fs.Arg(0) == "import" {
-			return app.configImport()
-		}
 		return app.checkConfig()
 	case "serve":
 		return app.serve(*healthcheck)
-	case "user": // the panel's local accounts (VIGIA_AUTH=local), as the family's other apps
-		l, err := auth.LocalFromEnv("VIGIA", cfg.Get, cfg.Dir)
+	case "user": // the panel's local accounts: the providers file's local provider
+		l, err := app.localAccounts()
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -175,7 +174,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 type app struct {
 	cfg      *config.Config
-	file     atomic.Pointer[vfile.File] // vigia.yaml, or nil (hosts.list, profiles.d/, checks.toml); serve swaps it
+	file     atomic.Pointer[vfile.File] // vigia.yaml (or its last good copy); serve swaps it
 	filePath string
 	lang     i18n.Lang
 	stdout   io.Writer
@@ -209,7 +208,8 @@ func isTerminal(w io.Writer) bool {
 	return err == nil && st.Mode()&os.ModeCharDevice != 0
 }
 
-// loadConfig reads watch.env and vigia.yaml together (decision 0005). A file that is refused,
+// loadConfig reads watch.env's secrets and vigia.yaml together (decision 0005). No file is
+// vf == nil with no error (the caller refuses it). A file that is refused,
 // alone or with watch.env, falls back to the last good copy (FromLastGood); the error means
 // neither passes.
 func loadConfig(dir, vpath string) (*config.Config, *vfile.File, error) {
@@ -236,25 +236,42 @@ func loadConfig(dir, vpath string) (*config.Config, *vfile.File, error) {
 }
 
 func (a *app) loadChecks() ([]checks.Check, error) {
-	var specs []checks.Check
-	var err error
-	if f := a.file.Load(); f != nil {
-		specs, err = checks.FromSpecs(f.Path, f.Specs)
-	} else {
-		specs, err = checks.LoadSpecs(a.cfg.Checks)
+	f := a.file.Load()
+	if f == nil {
+		return nil, errors.New("no vigia.yaml")
 	}
+	specs, err := checks.FromSpecs(f.Path, f.Specs)
 	if err != nil {
 		return nil, err
 	}
 	return append(checks.Builtins(), specs...), nil
 }
 
-// hosts is the inventory: vigia.yaml's hosts, or hosts.list.
+// hosts is the inventory: vigia.yaml's hosts.
 func (a *app) hosts() ([]inventory.Host, error) {
-	if f := a.file.Load(); f != nil {
-		return f.Hosts, nil
+	f := a.file.Load()
+	if f == nil {
+		return nil, errors.New("no vigia.yaml")
 	}
-	return inventory.Parse(a.cfg.Hosts, inventory.ShortHostname())
+	return f.Hosts, nil
+}
+
+// localAccounts is the providers file's local provider (panel.sign_in.providers_file), for the
+// user command: the same accounts file and TOTP rule the panel uses.
+func (a *app) localAccounts() (*auth.Local, error) {
+	if a.cfg.Get("VIGIA_AUTH_CONFIG") == "" {
+		return nil, errors.New("no local accounts: set panel.base_url and panel.sign_in.providers_file in vigia.yaml, with a provider of type local")
+	}
+	ac, err := auth.FromEnv("VIGIA", a.cfg.Get, a.cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range ac.Providers {
+		if l, ok := p.(*auth.Local); ok {
+			return l, nil
+		}
+	}
+	return nil, errors.New("the providers file has no provider of type local")
 }
 
 // fileAck refuses (with a message) to change an ack that vigia.yaml holds.
@@ -727,57 +744,6 @@ func (a *app) importSQLite(args []string) int {
 }
 
 // checkConfig validates every input without connecting anywhere or printing a secret.
-// configImport prints the vigia.yaml equivalent to watch.env (its non-secret settings),
-// hosts.list, profiles.d/ and checks.toml. It writes nothing: redirect it, review it, then
-// remove the moved variables from watch.env.
-func (a *app) configImport() int {
-	if f := a.file.Load(); f != nil {
-		fmt.Fprintf(a.stderr, "%s already exists: monitora reads it, not the old files\n", f.Path)
-		return 2
-	}
-	o := vfile.Old{EnvFile: map[string]string{}, Profiles: map[string]map[string]string{}, Local: inventory.ShortHostname()}
-	envFile := filepath.Join(a.cfg.Dir, "watch.env")
-	if _, err := os.Stat(envFile); err == nil {
-		vars, err := config.ParseEnvFile(envFile)
-		if err != nil {
-			fmt.Fprintln(a.stderr, err)
-			return 1
-		}
-		o.EnvFile = vars
-	}
-	var err error
-	if o.Hosts, err = inventory.Parse(a.cfg.Hosts, o.Local); err != nil {
-		fmt.Fprintln(a.stderr, err)
-		return 1
-	}
-	if o.Checks, err = checks.ReadSpecs(a.cfg.Checks); err != nil {
-		fmt.Fprintln(a.stderr, err)
-		return 1
-	}
-	confs, _ := filepath.Glob(filepath.Join(a.cfg.Profiles, "*.conf"))
-	for _, c := range confs {
-		vars, err := config.ParseEnvFile(c)
-		if err != nil {
-			fmt.Fprintln(a.stderr, err)
-			return 1
-		}
-		o.Profiles[strings.TrimSuffix(filepath.Base(c), ".conf")] = vars
-	}
-	body, moved, notes, err := vfile.Convert(o)
-	if err != nil {
-		fmt.Fprintln(a.stderr, err)
-		return 1
-	}
-	a.stdout.Write(body) //nolint:errcheck
-	for _, n := range notes {
-		fmt.Fprintln(a.stderr, "note: "+n)
-	}
-	if len(moved) > 0 {
-		fmt.Fprintf(a.stderr, "now in the file (remove from watch.env): %s\n", strings.Join(moved, " "))
-	}
-	return 0
-}
-
 func (a *app) checkConfig() int {
 	var problems []string
 	cks, err := a.loadChecks()
@@ -812,13 +778,11 @@ func (a *app) checkConfig() int {
 	}
 	fmt.Fprintf(a.stdout, "dir %s\n", a.cfg.Dir)
 	switch f := a.file.Load(); {
-	case f == nil:
-		fmt.Fprintln(a.stdout, "config: watch.env, hosts.list, profiles.d/, checks.toml (no vigia.yaml)")
 	case f.FromLastGood:
 		fmt.Fprintf(a.stdout, "config: %s REFUSED, running on the last good copy %s\n", f.Path, f.Digest)
 		problems = append(problems, f.Err.Error())
 	default:
-		fmt.Fprintf(a.stdout, "config: %s %s (over watch.env)\n", f.Path, f.Digest)
+		fmt.Fprintf(a.stdout, "config: %s %s (secrets from the environment and watch.env)\n", f.Path, f.Digest)
 	}
 	fmt.Fprintf(a.stdout, "hosts %d, checks %d, language %s, label %q\n", len(hosts), len(cks), a.cfg.Lang, a.cfg.Label)
 	fmt.Fprintf(a.stdout, "channels: mastodon %s, mattermost %s, ntfy %s, kuma push %s\n",

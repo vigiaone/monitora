@@ -1,22 +1,34 @@
-# vigia.yaml — settings, thresholds, profiles, hosts, checks and permanent acks in one file
-# (decision 0005). Copy to vigia.yaml (gitignored: it names your hosts). Secrets, file paths,
-# VIGIA_DB and VIGIA_LISTEN stay in watch.env. An unknown key is refused.
-# `monitora config import` prints this file from watch.env, hosts.list, profiles.d/ and checks.toml.
+# vigia.yaml — every setting of monitora in one file (decision 0005; since 3.0 decision 0010):
+# settings, thresholds, profiles, hosts, checks, permanent acks and serve's panel. Copy to
+# vigia.yaml (gitignored: it names your hosts). An unknown key is refused.
+#
+# The environment and watch.env hold only secrets (MASTODON_TOKEN, MATTERMOST_WEBHOOK,
+# NTFY_TOPIC, NTFY_TOKEN, VIGIA_KUMA_PUSH_URL, the token named by vigia_central.token_env,
+# VIGIA_SECRET, VIGIA_AUTH_KEY and the names the providers file gives) and where things are
+# (VIGIA_DB, VIGIA_CONFIG, VIGIA_DIR, VIGIA_LOG, VIGIA_LISTEN). Any other variable there that was
+# a setting before 3.0 refuses the start, naming the key below. Relative paths are under DIR.
 
 settings:
-  lang: en            # en | pt
-  label: monitora        # name in the digest header and ntfy titles
-  parallel: 8         # hosts measured at once
+  lang: en            # en | pt (alerts, report, log)
+  label: monitora     # name in the digest header and ntfy titles
+  parallel: 8         # hosts measured at once (a PVE node's guests always go one by one)
   gc_runs: 72         # forget keys not seen for N runs (0 = never)
   late_minutes: 45    # serve's health degrades when the last run is older
   quiet: {from: "23:00", to: "07:00"}   # run does nothing inside this window
   timeouts: {ssh: 10, run: 90, pve_probe: 5, pve_exec: 60, pve_lock_wait: 20}
-  mastodon: {max_chars: 500}   # the channels themselves (URLs, targets, tokens) stay in watch.env,
-                               # so a refused file with no good copy can still alert
+  # ssh: {config: /home/me/.ssh/config, known_hosts: /home/me/.ssh/known_hosts}   # default ~/.ssh/...
+  # The channels' addresses; each turns on with its secret in watch.env. A refused file with no
+  # good copy still lends these to the alert that says so.
+  mastodon:
+    url: https://mastodon.example      # the bot's instance (MASTODON_TOKEN in watch.env)
+    target: ops                        # the local @handle that receives the DM
+    max_chars: 500                     # post size; a longer digest becomes a thread
+  ntfy:
+    url: https://ntfy.example          # NTFY_TOPIC (a random topic is a secret) in watch.env
   # vigia_central:               # report to vigia, the central platform, after every run
   #   url: https://vigia.example
   #   token_env: VIGIA_CENTRAL_TOKEN   # the token itself stays in watch.env
-  # instance: monitora (main)
+  # instance: monitora (main)    # how vigia names this installation (default: the host name)
 
 thresholds:           # the base for every host
   disk_pct: 85
@@ -38,16 +50,48 @@ hosts:                # alias: local | <ssh-alias> | lxc:<node>:<vmid> | vm:<nod
     label: chat
     profile: lxc-host-load
 
-checks:               # the same fields as checks.toml
-  - name: nginx
+# Site-specific checks, declared instead of coded. They run after the built-in reach, disk,
+# inode, mem and load, in file order, on the hosts listed (label or alias; local = the runner;
+# "*" = every host).
+#   name          the CHECK column and part of the state key (keep it stable)
+#   type          unit | port | http | dig | cert
+#   subject       the SUBJECT column (default per type: unit_<unit>, port_<port>, http, resolve, cert)
+#   ok / bad      message templates with {placeholders}; default: a generic text in settings.lang
+#                   unit {unit} {state}   port {name} {port}   cert {days} {file} {connect}
+#                   http {url} {code} {body} {extract}   dig {name} {server} {port} {out}
+#   min_duration  hold before alerting (seconds or 20m/2h); default 0 = alert at once
+checks:
+  - name: nginx       # systemd units active on a host (one observation per unit)
     type: unit
     hosts: [db-1]
     units: [nginx]
-  - name: site
+  - name: chat        # a TCP port listening on the host (ss -ltn)
+    type: port
+    hosts: [chat]
+    port: 6697
+    label: ircd TLS
+  - name: chat        # a TLS certificate file on the host (or connect: host:port from the runner)
+    type: cert
+    hosts: [chat]
+    file: /etc/ircd/tls/fullchain.pem
+    min_days: 14
+    bad: "ircd cert expires in {days} days (renew it)"
+  - name: site        # an endpoint fetched by the runner (TLS verified, redirects not followed)
     type: http
     hosts: [local]
     url: "https://www.example.org/health"
-    status: 200
+    status: 200       # the status that is fine (default: anything below 400)
+    # contains: '"status":"ok"'   text the body must contain
+    # extract: '"version":"[^"]*"'   regexp whose matches fill {extract}
+    # fail: true      a status >= 400 makes {body} "HTTP <code>" (curl -f)
+  - name: unbound     # a validating resolver on the host: NOERROR and the AD flag
+    type: dig
+    hosts: [db-1]
+    server: 127.0.0.1
+    port: 5335
+    query: isc.org
+    qtype: A
+    min_duration: 20m
 
 acks:                 # permanent, read-only (ack/unack and the API cannot change them)
   - host: chat
@@ -55,3 +99,14 @@ acks:                 # permanent, read-only (ack/unack and the API cannot chang
     subject: load15
     mode: weekly      # mute (default) | daily | weekly | hourly | <seconds>
     note: "shared node, load is the node's"
+
+# What `monitora serve` reads: the API's tokens and the panel (decision 0006).
+# panel:
+#   base_url: https://monitora.example   # the panel's public URL; absent = API only, no writes
+#   tokens_file: db/tokens.json          # the API's tokens (default DIR/tokens.json)
+#   trusted_proxies: 127.0.0.1           # whose X-Forwarded-For to believe (the sign-in and the
+#                                        # API's failure limit)
+#   sign_in:
+#     providers_file: /auth/auth.yaml    # goweb's providers file (`auth: providers:`), required
+#                                        # with base_url; its secrets by the names it gives
+#     sessions_file: db/sessions.json    # sessions ended by sign-out (default: beside the tokens)

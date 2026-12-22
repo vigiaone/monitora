@@ -1,0 +1,22 @@
+# auth.yaml — the panel's sign-in: goweb's providers file, named by panel.sign_in.providers_file
+# in vigia.yaml. No secret goes here: an OIDC client's id and secret stay in the environment
+# under the names client_id_env and client_secret_env give. A provider's id names people's
+# sessions: never change it once in use.
+auth:
+  # session_ttl: 4h
+  providers:
+    - id: local                        # accounts made with `monitora user add`
+      type: local
+      label: Local account
+      users_file: /data/db/users.json  # as the container sees it
+      totp_level: admin                # TOTP from this level up: viewer | editor | admin | off
+      # trusted_proxies: [172.18.0.1]  # the address your proxy connects from
+    # - id: sso                        # any OIDC provider; redirect URI <base_url>/auth/callback
+    #   type: oidc
+    #   label: Single sign-on
+    #   issuer: https://id.example.org
+    #   client_id_env: VIGIA_LOGIN_CLIENT_ID
+    #   client_secret_env: VIGIA_LOGIN_CLIENT_SECRET
+    #   scopes: [openid, profile, email]
+    #   roles_claim: groups
+    #   roles: {monitora-admins: admin, monitora-editors: editor, monitora-viewers: viewer}

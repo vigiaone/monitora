@@ -36,8 +36,8 @@ issue first so we can agree on the approach.
 ## Changelog and version
 
 A change people will notice needs an entry `## X.Y.Z — YYYY-MM-DD` in [CHANGELOG.md](CHANGELOG.md)
-and a `VERSION` bump: a fix is a patch, a new check type or option a minor, a changed inventory,
-`watch.env` or `checks.toml` format a major; `TestChangelogHasVersion` fails without the entry.
+and a `VERSION` bump: a fix is a patch, a new check type or option a minor, a changed
+`vigia.yaml` or `watch.env` format a major; `TestChangelogHasVersion` fails without the entry.
 Docs, tests or CI alone need neither. If you are unsure about the bump, leave it to us and say so
 in the merge request.
 

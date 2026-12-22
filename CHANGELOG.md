@@ -4,6 +4,55 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 3.0.0 — 2026-12-21
+
+Every setting now lives in `vigia.yaml`; the environment and `watch.env` hold only secrets
+([decision 0010](docs/decisions/0010-settings-only-in-vigia-yaml.md)).
+
+### Changed (breaking)
+- **Settings only in `vigia.yaml`.** Before, the file was read "over `watch.env`" and a variable
+  still worked as a fallback. Now the environment and `watch.env` hold only secrets
+  (`MASTODON_TOKEN`, `MATTERMOST_WEBHOOK`, `NTFY_TOPIC`, `NTFY_TOKEN`, `VIGIA_KUMA_PUSH_URL`,
+  the token `settings.vigia_central.token_env` names, `VIGIA_SECRET`, `VIGIA_AUTH_KEY`, and the
+  client id and secret under the names the providers file gives) and where things are
+  (`VIGIA_DB`, `VIGIA_CONFIG`, `VIGIA_DIR`, `VIGIA_LOG`, `VIGIA_LISTEN`). A variable that used
+  to be a setting (`VIGIA_LANG`, `MASTODON_URL`, `VIGIA_BASE_URL`, `DISK_PCT`...) stops `run`,
+  `serve` and every other command. The message names the variable, where it was set and its
+  key, never the value. A real `run` still sends its alert.
+- **New keys** for what used to be variables only: `settings.mastodon.url` and `.target`,
+  `settings.ntfy.url`, `settings.ssh.config` and `.known_hosts`, and `serve`'s own section
+  `panel:` with `base_url`, `tokens_file`, `trusted_proxies`, `sign_in.providers_file` and
+  `sign_in.sessions_file`. Relative paths are under DIR, so the host and the container share one
+  file.
+- **The panel's sign-in is goweb's providers file** (`panel.sign_in.providers_file`, required
+  with `panel.base_url`; never inlined, its provider ids unchanged). `VIGIA_AUTH`, `VIGIA_ROLES`,
+  `VIGIA_OIDC_*`, `VIGIA_USERS_FILE`, `VIGIA_TOTP_LEVEL`, `VIGIA_SESSION_TTL` and
+  `VIGIA_GLOBAL_ADMINS` are gone: their places are in that file. `monitora user` manages the
+  file's local provider.
+- **The old files are gone:** `hosts.list`, `profiles.d/`, `checks.toml` (with
+  `checks.toml.example`), `WATCH_HOSTS`, `VIGIA_CHECKS` and `monitora config import`. A
+  directory without `vigia.yaml` is refused. Still on the old files? Run 2.9's
+  `config import` first.
+- `GET /api/v1/config`'s `source` is always `file`. The panel no longer has its old-files texts.
+- Settings errors name the file's key (`settings.lang must be en or pt`), and reporting's errors
+  start with `settings.vigia_central`.
+
+### Kept
+- A refused `vigia.yaml` with no good copy still alerts (rule 13). The channels' addresses are
+  read leniently from the last good copy or from the refused file, and only complete channels
+  are used.
+
+### Upgrading
+Before installing the new binary and image, in one go:
+1. In `vigia.yaml`, add the keys for every non-secret variable you set (`MASTODON_URL` →
+   `settings.mastodon.url`, `MASTODON_TARGET` → `settings.mastodon.target`, `NTFY_URL` →
+   `settings.ntfy.url`, `VIGIA_BASE_URL` → `panel.base_url`, `VIGIA_AUTH_CONFIG` →
+   `panel.sign_in.providers_file`, `VIGIA_TOKENS` → `panel.tokens_file`...). `monitora config`
+   on 3.0 lists anything you missed.
+2. Remove those variables from `watch.env` and from the container's environment.
+3. Signed in with `VIGIA_AUTH=local|oidc|mastodon`? Write a providers file
+   (`auth.yaml.example`) and name it in `panel.sign_in.providers_file`.
+
 ## 2.9.3 — 2026-12-21
 
 ### Changed

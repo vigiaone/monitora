@@ -15,8 +15,9 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.build=${BUILD}" -o 
 # --- runtime -----------------------------------------------------------------
 # distroless static: no shell, ca-certs and a nonroot user. Run it as the uid that owns the
 # state database (--user), with the database's directory mounted read-write (SQLite's WAL
-# needs its -shm file) and vigia.yaml read-only. No watch.env: the panel's sign-in variables come
-# with -e/--env-file, its accounts file on a writable mount (VIGIA_USERS_FILE).
+# needs its -shm file) and vigia.yaml read-only. No watch.env: the panel's secrets come with
+# -e/--env-file (secrets only: every setting is in vigia.yaml), its accounts file on a writable
+# mount (users_file in the providers file).
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /monitora /monitora
 USER 65532:65532

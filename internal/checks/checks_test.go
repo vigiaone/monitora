@@ -1,11 +1,13 @@
 package checks
 
 import (
+	"bytes"
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
+	"go.yaml.in/yaml/v3"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
@@ -171,13 +173,31 @@ func TestReach(t *testing.T) {
 	}
 }
 
+// specsFromTOML reads fixtures written in the old checks.toml form (tests only: since 3.0 the
+// checks live in vigia.yaml, whose unknown keys confkit refuses).
+func specsFromTOML(body string) ([]Check, error) {
+	var raw struct {
+		Check []map[string]any `toml:"check"`
+	}
+	if _, err := toml.Decode(body, &raw); err != nil {
+		return nil, err
+	}
+	y, err := yaml.Marshal(raw.Check)
+	if err != nil {
+		return nil, err
+	}
+	var specs []Spec
+	dec := yaml.NewDecoder(bytes.NewReader(y))
+	dec.KnownFields(true)
+	if err := dec.Decode(&specs); err != nil {
+		return nil, err
+	}
+	return FromSpecs("checks", specs)
+}
+
 func loadSpecs(t *testing.T, toml string) []Check {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "checks.toml")
-	if err := os.WriteFile(p, []byte(toml), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cs, err := LoadSpecs(p)
+	cs, err := specsFromTOML(toml)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,14 +327,9 @@ hosts = ["a"]
 units = ["a"]
 typo = 1`,
 	} {
-		p := filepath.Join(t.TempDir(), "c.toml")
-		_ = os.WriteFile(p, []byte(bad), 0o600)
-		if _, err := LoadSpecs(p); err == nil {
+		if _, err := specsFromTOML(bad); err == nil {
 			t.Errorf("accepted:\n%s", bad)
 		}
-	}
-	if cs, err := LoadSpecs(filepath.Join(t.TempDir(), "missing.toml")); err != nil || cs != nil {
-		t.Error("a missing checks.toml means no declared checks")
 	}
 }
 

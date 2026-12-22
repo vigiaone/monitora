@@ -7,119 +7,37 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/vfile"
 )
 
-// loadApp builds the app the way run() does, for comparing two directories.
-func loadApp(t *testing.T, dir string) *app {
-	t.Helper()
-	cfg, vf, err := loadConfig(dir, vfile.Path(dir, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &app{cfg: cfg}
-	a.file.Store(vf)
-	return a
-}
-
-// what decides the state keys and the alerts, per host
-type seen struct {
-	Alias, Label string
-	Tun          config.Tunables
-}
-
-func view(t *testing.T, a *app) ([]seen, []string, map[string]string) {
-	t.Helper()
-	hosts, err := a.hosts()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []seen
-	for _, h := range hosts {
-		tun, err := a.cfg.Profile(h.Profile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, seen{h.Alias, h.Label, tun})
-	}
-	cks, err := a.loadChecks()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, c := range cks {
-		names = append(names, c.Name())
-	}
-	settings := map[string]string{"lang": a.cfg.Lang, "label": a.cfg.Label, "quiet": a.cfg.QuietFrom + "-" + a.cfg.QuietTo,
-		"token": a.cfg.MastodonToken, "url": a.cfg.MastodonURL, "parallel": fmt.Sprint(a.cfg.Parallel)}
-	return out, names, settings
-}
-
-// TestConfigImportReadsTheSame: the converted vigia.yaml makes monitora see the same hosts,
-// labels (so the same state keys), thresholds, checks and settings as the old files did.
-func TestConfigImportReadsTheSame(t *testing.T) {
-	old := t.TempDir()
-	t.Setenv("HOME", old)
-	w := func(dir, name, body string) {
-		t.Helper()
-		_ = os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700)
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
+// TestFormerSettingRefusesTheStart: 3.0 reads settings only from vigia.yaml. A former setting
+// left in watch.env (or the environment) stops run, serve and config with the variable and its
+// key, never the value, and a real run still alerts through the channels the file names.
+func TestFormerSettingRefusesTheStart(t *testing.T) {
+	healthy := true
+	srv, masto, _ := fakeMasto(t, &healthy)
+	dir := yamlDir(t, srv.URL)
+	_ = os.WriteFile(filepath.Join(dir, "vigia.yaml"), []byte(yamlBody(srv.URL, "")), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "watch.env"), []byte("VIGIA_LOG=-\nMASTODON_TOKEN=tok\nNTFY_URL=https://ntfy.example/v4lu3\n"), 0o600)
+	for _, args := range [][]string{{"config"}, {"serve"}, {"run", "--dry-run"}, {"run"}} {
+		out, code := cli(t, dir, args...)
+		if code != 1 || !strings.Contains(out, "NTFY_URL is set in watch.env: since 3.0 it is settings.ntfy.url") || strings.Contains(out, "v4lu3") {
+			t.Errorf("%v: %d %q", args, code, out)
 		}
 	}
-	env := "VIGIA_LOG=-\nVIGIA_LANG=pt\nWATCH_LABEL=frota\nDISK_PCT=80\nQUIET_START=23:00\nQUIET_END=07:00\nVIGIA_PARALLEL=3\n" +
-		"MASTODON_URL=https://social.example\nMASTODON_TARGET=ops\nMASTODON_TOKEN=s3cr3t\n"
-	w(old, "watch.env", env)
-	w(old, "hosts.list", "# fleet\nlocal runner\nweb-1 web1 big\nweb-2 web2 nofile\nlxc:node1:101 db1 default\nvm:node1:200\n")
-	w(old, "profiles.d/big.conf", "DISK_PCT=95\nLOAD_FACTOR=2.5\n")
-	w(old, "profiles.d/unused.conf", "MEM_PCT=99\n")
-	w(old, "checks.toml", "[[check]]\nname = \"nginx\"\ntype = \"unit\"\nhosts = [\"web1\", \"web2\"]\nunits = [\"nginx\"]\nmin_duration = \"20m\"\n")
-
-	out, code := cli(t, old, "config", "import")
-	if code != 0 {
-		t.Fatalf("import: %d\n%s", code, out)
+	if m := masto(); len(m) != 1 || !strings.Contains(m[0], "vigia.yaml recusado e sem cópia boa") {
+		t.Errorf("the refused start did not alert: %q", m)
 	}
-	if strings.Contains(out, "s3cr3t") {
-		t.Fatal("the import printed a secret")
-	}
-	body, notes, _ := strings.Cut(out, "note: ")
-	if !strings.Contains(notes, `profile "nofile" has no file`) || !strings.Contains(notes, "unused.conf: no host uses it") ||
-		!strings.Contains(notes, "remove from watch.env): VIGIA_LANG WATCH_LABEL VIGIA_PARALLEL QUIET_START QUIET_END DISK_PCT\n") {
-		t.Errorf("notes: %s", notes)
-	}
-
-	nw := t.TempDir()
-	// what is left after removing the moved ones: the channels stay, next to their token
-	w(nw, "watch.env", "VIGIA_LOG=-\nMASTODON_URL=https://social.example\nMASTODON_TARGET=ops\nMASTODON_TOKEN=s3cr3t\n")
-	w(nw, "vigia.yaml", body)
-	h1, c1, s1 := view(t, loadApp(t, old))
-	a2 := loadApp(t, nw)
-	if a2.file.Load() == nil {
-		t.Fatal("vigia.yaml not read")
-	}
-	h2, c2, s2 := view(t, a2)
-	if !reflect.DeepEqual(h1, h2) {
-		t.Errorf("hosts differ:\nold %+v\nnew %+v", h1, h2)
-	}
-	if !reflect.DeepEqual(c1, c2) || !reflect.DeepEqual(s1, s2) {
-		t.Errorf("checks/settings differ:\n%v %v\n%v %v", c1, s1, c2, s2)
-	}
-	if out, code := cli(t, nw, "config", "import"); code != 2 || !strings.Contains(out, "already exists") {
-		t.Errorf("second import: %d %s", code, out)
-	}
-
-	// a label the file cannot hold stops the import: renaming would start the host over
-	w(old, "hosts.list", "web-3 # a comment where the label goes\n")
-	if out, code := cli(t, old, "config", "import"); code != 1 || !strings.Contains(out, `label "#" cannot go into vigia.yaml`) {
-		t.Errorf("bad label: %d %s", code, out)
+	t.Setenv("VIGIA_LANG", "pt")
+	_ = os.WriteFile(filepath.Join(dir, "watch.env"), []byte("VIGIA_LOG=-\nMASTODON_TOKEN=tok\n"), 0o600)
+	if out, code := cli(t, dir, "config"); code != 1 || !strings.Contains(out, "VIGIA_LANG is set in the environment: since 3.0 it is settings.lang") {
+		t.Errorf("from the environment: %d %q", code, out)
 	}
 }
 
@@ -154,16 +72,14 @@ func yamlDir(t *testing.T, srvURL string) string {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	_ = os.WriteFile(filepath.Join(dir, "watch.env"), []byte(`VIGIA_LOG=-
-MASTODON_URL=`+srvURL+`
 MASTODON_TOKEN=tok
-MASTODON_TARGET=someone
 VIGIA_KUMA_PUSH_URL=`+srvURL+`/push
 `), 0o600)
 	return dir
 }
 
 func yamlBody(srvURL, extra string) string {
-	return `settings: {label: test-watch}
+	return `settings: {label: test-watch, lang: pt, mastodon: {url: "` + srvURL + `", target: someone}}
 thresholds: {disk_pct: 100, disk_inode_pct: 100, mem_pct: 100, load_factor: 10000}
 hosts:
   - {alias: local, label: runner}
@@ -274,7 +190,7 @@ func TestRunIfRequested(t *testing.T) {
 	srv, masto, kuma := fakeMasto(t, &healthy)
 	dir := yamlDir(t, srv.URL)
 	_ = os.WriteFile(filepath.Join(dir, "vigia.yaml"), []byte(strings.Replace(yamlBody(srv.URL, ""),
-		"settings: {label: test-watch}", `settings: {label: test-watch, quiet: {from: "00:00", to: "23:59"}}`, 1)), 0o600)
+		"settings: {label: test-watch,", `settings: {quiet: {from: "00:00", to: "23:59"}, label: test-watch,`, 1)), 0o600)
 	if out, code := cli(t, dir, "run", "--if-requested"); code != 0 || out != "" {
 		t.Fatalf("no request: %d %q", code, out)
 	}

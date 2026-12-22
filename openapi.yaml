@@ -115,7 +115,7 @@ paths:
     get:
       tags: [fleet]
       operationId: listChecks
-      summary: The built-in checks and the ones declared in checks.toml
+      summary: The built-in checks and the ones declared in vigia.yaml
       responses:
         "200":
           description: Every check, in the order a run applies them.
@@ -248,7 +248,7 @@ paths:
       tags: [meta]
       operationId: config
       summary: Where the configuration comes from
-      description: "No value and no secret: whether monitora reads vigia.yaml (`file`) or the old files (`legacy`), the file's digest, whether it runs on the last good copy because the file was refused, and which sections the file sets."
+      description: "No value and no secret: where monitora reads its configuration (`file`, vigia.yaml: since 3.0 the only source), the file's digest, whether it runs on the last good copy because the file was refused, and which sections the file sets."
       responses:
         "200":
           description: The configuration's source.
@@ -259,7 +259,7 @@ paths:
                 required: [version, source, from_last_good, sets, language, label]
                 properties:
                   version: {type: string}
-                  source: {type: string, enum: [file, legacy]}
+                  source: {type: string, enum: [file]}
                   digest: {type: string, description: "First 16 hex characters of the file's SHA-256."}
                   from_last_good: {type: boolean}
                   sets: {type: array, items: {type: string, enum: [settings, thresholds, profiles, hosts, checks, acks]}}

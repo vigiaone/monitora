@@ -39,7 +39,7 @@ func init() {
 	runEnds = append(runEnds, (*app).reportCentral)
 }
 
-const centralWhere = "VIGIA_CENTRAL"
+const centralWhere = "settings.vigia_central"
 
 // The platform's limits (vigia checks them again): over them, lines are cut, not refused.
 const (

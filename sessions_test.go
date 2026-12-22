@@ -78,9 +78,6 @@ func TestUserDeleteRevokesTokens(t *testing.T) {
 	if code := apiCall(t, w.anon, "GET", w.ts.URL+"/api/v1/states", tok, ""); code != 200 {
 		t.Fatalf("the token reads: %d", code)
 	}
-	for k, v := range map[string]string{"VIGIA_AUTH": "local", "VIGIA_AUTH_KEY": strings.Repeat("k", 32), "VIGIA_TOKENS": w.s.app.cfg.Tokens} {
-		t.Setenv(k, v)
-	}
 	var out, errb bytes.Buffer
 	if code := run([]string{"user", "--dir", w.dir, "delete", "ana"}, &out, &errb); code != 0 {
 		t.Fatalf("user delete: %d %s", code, errb.String())
@@ -188,9 +185,6 @@ func TestLocalTokensEndWithTheirOwner(t *testing.T) {
 // userCLI runs `monitora user ...` against the world's accounts and tokens.
 func (w *panelWorld) userCLI(t *testing.T, args ...string) {
 	t.Helper()
-	for k, v := range map[string]string{"VIGIA_AUTH": "local", "VIGIA_AUTH_KEY": strings.Repeat("k", 32), "VIGIA_TOKENS": w.s.app.cfg.Tokens} {
-		t.Setenv(k, v)
-	}
 	var out, errb bytes.Buffer
 	if code := run(append([]string{"user", "--dir", w.dir}, args...), &out, &errb); code != 0 {
 		t.Fatalf("user %v: %d %s", args, code, errb.String())

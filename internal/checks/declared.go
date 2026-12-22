@@ -9,57 +9,50 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/BurntSushi/toml"
-
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
 )
 
-// Spec is one [[check]] of checks.toml: a generic check (unit, port, http, dig, cert)
+// Spec is one entry of vigia.yaml's checks: a generic check (unit, port, http, dig, cert)
 // attached to some hosts. ok/bad override the message ({placeholders} are listed per type in
 // checks.toml.example); everything else has a default.
 type Spec struct {
-	CheckName   string   `toml:"name" yaml:"name"`                           // the CHECK column and the state key
-	Type        string   `toml:"type" yaml:"type"`                           // unit | port | http | dig | cert
-	Hosts       []string `toml:"hosts" yaml:"hosts"`                         // inventory labels or aliases ("local" = the runner, "*" = all)
-	Subject     string   `toml:"subject" yaml:"subject,omitempty"`           // default per type
-	OK          string   `toml:"ok" yaml:"ok,omitempty"`                     // message template when fine
-	Bad         string   `toml:"bad" yaml:"bad,omitempty"`                   // message template when not
-	MinDuration string   `toml:"min_duration" yaml:"min_duration,omitempty"` // hold before alerting (e.g. "20m"); default 0
+	CheckName   string   `yaml:"name"`                   // the CHECK column and the state key
+	Type        string   `yaml:"type"`                   // unit | port | http | dig | cert
+	Hosts       []string `yaml:"hosts"`                  // inventory labels or aliases ("local" = the runner, "*" = all)
+	Subject     string   `yaml:"subject,omitempty"`      // default per type
+	OK          string   `yaml:"ok,omitempty"`           // message template when fine
+	Bad         string   `yaml:"bad,omitempty"`          // message template when not
+	MinDuration string   `yaml:"min_duration,omitempty"` // hold before alerting (e.g. "20m"); default 0
 
-	Units []string `toml:"units" yaml:"units,omitempty"` // unit: systemd units (one observation each)
+	Units []string `yaml:"units,omitempty"` // unit: systemd units (one observation each)
 
-	Port  int    `toml:"port" yaml:"port,omitempty"`   // port: listening TCP port; dig: DNS server port (53)
-	Label string `toml:"label" yaml:"label,omitempty"` // port: {name} in the message
+	Port  int    `yaml:"port,omitempty"`  // port: listening TCP port; dig: DNS server port (53)
+	Label string `yaml:"label,omitempty"` // port: {name} in the message
 
-	URL      string `toml:"url" yaml:"url,omitempty"`           // http: fetched by the runner
-	Status   int    `toml:"status" yaml:"status,omitempty"`     // http: the status that is fine (0 = any below 400)
-	Contains string `toml:"contains" yaml:"contains,omitempty"` // http: text the body must contain
-	Extract  string `toml:"extract" yaml:"extract,omitempty"`   // http: regexp whose matches fill {extract}
-	Fail     bool   `toml:"fail" yaml:"fail,omitempty"`         // http: a status >= 400 replaces {body} with "HTTP <code>" (curl -f)
-	Timeout  string `toml:"timeout" yaml:"timeout,omitempty"`   // http/cert connect: default 15s
+	URL      string `yaml:"url,omitempty"`      // http: fetched by the runner
+	Status   int    `yaml:"status,omitempty"`   // http: the status that is fine (0 = any below 400)
+	Contains string `yaml:"contains,omitempty"` // http: text the body must contain
+	Extract  string `yaml:"extract,omitempty"`  // http: regexp whose matches fill {extract}
+	Fail     bool   `yaml:"fail,omitempty"`     // http: a status >= 400 replaces {body} with "HTTP <code>" (curl -f)
+	Timeout  string `yaml:"timeout,omitempty"`  // http/cert connect: default 15s
 
-	Server string `toml:"server" yaml:"server,omitempty"` // dig: resolver to ask (default 127.0.0.1)
-	Query  string `toml:"query" yaml:"query,omitempty"`   // dig: name to resolve
-	QType  string `toml:"qtype" yaml:"qtype,omitempty"`   // dig: record type (default A)
+	Server string `yaml:"server,omitempty"` // dig: resolver to ask (default 127.0.0.1)
+	Query  string `yaml:"query,omitempty"`  // dig: name to resolve
+	QType  string `yaml:"qtype,omitempty"`  // dig: record type (default A)
 
-	File    string `toml:"file" yaml:"file,omitempty"`         // cert: PEM certificate on the host (openssl over the target)
-	Connect string `toml:"connect" yaml:"connect,omitempty"`   // cert: host:port the runner dials with TLS instead
-	MinDays int    `toml:"min_days" yaml:"min_days,omitempty"` // cert: fine while it expires in at least this many days (14)
+	File    string `yaml:"file,omitempty"`     // cert: PEM certificate on the host (openssl over the target)
+	Connect string `yaml:"connect,omitempty"`  // cert: host:port the runner dials with TLS instead
+	MinDays int    `yaml:"min_days,omitempty"` // cert: fine while it expires in at least this many days (14)
 
 	minDur  int64
 	timeout time.Duration
 	extract *regexp.Regexp
-}
-
-type file struct {
-	Check []Spec `toml:"check"`
 }
 
 var (
@@ -68,32 +61,7 @@ var (
 	safePath = regexp.MustCompile(`^/[A-Za-z0-9/._+-]+$`)
 )
 
-// LoadSpecs reads checks.toml. A missing file means no declared checks.
-func LoadSpecs(path string) ([]Check, error) {
-	specs, err := ReadSpecs(path)
-	if err != nil {
-		return nil, err
-	}
-	return FromSpecs(path, specs)
-}
-
-// ReadSpecs decodes checks.toml as written (for `config import`); a missing file is none.
-func ReadSpecs(path string) ([]Spec, error) {
-	var f file
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	md, err := toml.DecodeFile(path, &f)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %v", path, err)
-	}
-	if und := md.Undecoded(); len(und) > 0 {
-		return nil, fmt.Errorf("%s: unknown setting %s", path, und[0])
-	}
-	return f.Check, nil
-}
-
-// FromSpecs validates declared checks (from checks.toml or vigia.yaml) and returns them in
+// FromSpecs validates declared checks (vigia.yaml's checks) and returns them in
 // order. where names the source in errors.
 func FromSpecs(where string, specs []Spec) ([]Check, error) {
 	var out []Check

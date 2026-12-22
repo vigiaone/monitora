@@ -15,8 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/testdb"
+	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/vfile"
 )
 
 // TestChangelogHasVersion: every VERSION needs its "## X.Y.Z" entry in CHANGELOG.md.
@@ -31,10 +34,62 @@ func TestChangelogHasVersion(t *testing.T) {
 	}
 }
 
+// writeConf writes DIR's vigia.yaml and, when env is not empty, watch.env (secrets only).
+func writeConf(t *testing.T, dir, yaml, env string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, vfile.Name), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if env != "" {
+		if err := os.WriteFile(filepath.Join(dir, "watch.env"), []byte(env), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// testConf writes vigia.yaml into dir and loads it as run does, with environ as the process
+// environment.
+func testConf(t *testing.T, dir, yaml string, environ ...string) (*config.Config, *vfile.File) {
+	t.Helper()
+	writeConf(t, dir, yaml, "")
+	f, err := vfile.Load(filepath.Join(dir, vfile.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadWith(dir, environ, f.Overlay())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg, f
+}
+
+// newApp is the app run builds, on a loaded configuration.
+func newApp(cfg *config.Config, f *vfile.File) *app {
+	a := &app{cfg: cfg, lang: i18n.Lang(cfg.Lang), stdout: io.Discard, stderr: io.Discard}
+	if f != nil {
+		a.filePath = f.Path
+	}
+	a.file.Store(f)
+	return a
+}
+
+// runYAML is the fleet of the run tests: the runner alone, its built-in checks never firing,
+// one declared http check on url, and Mastodon at masto.
+func runYAML(masto, url string) string {
+	return `settings:
+  lang: pt
+  label: test-watch
+  mastodon: {url: "` + masto + `", target: someone}
+thresholds: {disk_pct: "100", disk_inode_pct: "100", mem_pct: "100", load_factor: "10000"}
+hosts: [{alias: local, label: runner}]
+checks:
+  - {name: web, type: http, hosts: [local], url: "` + url + `", status: 200}
+`
+}
+
 func cli(t *testing.T, dir string, args ...string) (string, int) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	t.Setenv("VIGIA_LANG", "pt")
 	if testdb.Postgres() && os.Getenv("VIGIA_DB") == "" {
 		testdb.Use(t, dir) // one database per test, kept across its commands
 	}
@@ -46,11 +101,11 @@ func cli(t *testing.T, dir string, args ...string) (string, int) {
 func TestAckCommands(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	// a directory without hosts.list is refused (the ack would land where the timer never looks)
-	if out, code := cli(t, dir, "ack", "web-1", "disk", "/opt"); code != 2 || !strings.Contains(out, "hosts.list not found") {
+	// a directory without vigia.yaml is refused (the ack would land where the timer never looks)
+	if out, code := cli(t, dir, "ack", "web-1", "disk", "/opt"); code != 2 || !strings.Contains(out, "vigia.yaml not found") {
 		t.Fatalf("ack outside monitora's directory: %q %d", out, code)
 	}
-	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("web-1\n"), 0o600)
+	writeConf(t, dir, "settings: {lang: pt}\nhosts: [{alias: web-1}]\n", "")
 	if out, code := cli(t, dir, "acks"); code != 0 || out != "(nenhum ack ativo)\n" {
 		t.Fatalf("empty acks: %q %d", out, code)
 	}
@@ -88,8 +143,7 @@ func TestRunLocal(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("local runner\n"), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "watch.env"), []byte("VIGIA_LOG=-\n"), 0o600)
+	writeConf(t, dir, "settings: {lang: pt}\nhosts: [{alias: local, label: runner}]\n", "VIGIA_LOG=-\n")
 	if out, code := cli(t, dir, "run", "--dry-run", "--claude-fmt"); code != 0 || !strings.Contains(out, "STATE|runner|reach|ssh|OK") || !strings.Contains(out, "SUMMARY|hosts=1|checks=4|") {
 		t.Errorf("run: %d\n%s", code, out)
 	}
@@ -124,25 +178,7 @@ func TestRunSendsEndToEnd(t *testing.T) {
 	defer srv.Close()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("local runner\n"), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "checks.toml"), []byte(`[[check]]
-name = "web"
-type = "http"
-hosts = ["local"]
-url = "`+srv.URL+`/health"
-status = 200
-`), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "watch.env"), []byte(`VIGIA_LOG=-
-WATCH_LABEL=test-watch
-MASTODON_URL=`+srv.URL+`
-MASTODON_TOKEN=tok
-MASTODON_TARGET=someone
-VIGIA_KUMA_PUSH_URL=`+srv.URL+`/push
-DISK_PCT=100
-DISK_INODE_PCT=100
-MEM_PCT=100
-LOAD_FACTOR=10000
-`), 0o600)
+	writeConf(t, dir, runYAML(srv.URL, srv.URL+"/health"), "VIGIA_LOG=-\nMASTODON_TOKEN=tok\nVIGIA_KUMA_PUSH_URL="+srv.URL+"/push\n")
 	if out, code := cli(t, dir, "run"); code != 0 {
 		t.Fatalf("run 1: %d\n%s", code, out)
 	}
@@ -196,25 +232,7 @@ func TestStoreDownStillAlerts(t *testing.T) {
 	defer srv.Close()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("local runner\n"), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "checks.toml"), []byte(`[[check]]
-name = "web"
-type = "http"
-hosts = ["local"]
-url = "`+srv.URL+`/health"
-status = 200
-`), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "watch.env"), []byte(`VIGIA_LOG=-
-WATCH_LABEL=test-watch
-MASTODON_URL=`+srv.URL+`
-MASTODON_TOKEN=tok
-MASTODON_TARGET=someone
-VIGIA_KUMA_PUSH_URL=`+srv.URL+`/push
-DISK_PCT=100
-DISK_INODE_PCT=100
-MEM_PCT=100
-LOAD_FACTOR=10000
-`), 0o600)
+	writeConf(t, dir, runYAML(srv.URL, srv.URL+"/health"), "VIGIA_LOG=-\nMASTODON_TOKEN=tok\nVIGIA_KUMA_PUSH_URL="+srv.URL+"/push\n")
 	good := testdb.Target(t, dir)
 	t.Setenv("VIGIA_DB", "postgres://nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=2")
 	marker := filepath.Join(dir, storeMarker)
@@ -266,7 +284,7 @@ func TestImportSQLite(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("web-1 web\n"), 0o600)
+	writeConf(t, dir, "hosts: [{alias: web-1, label: web}]\n", "")
 	file := filepath.Join(dir, "old.db")
 	src, err := state.Open(file, false)
 	if err != nil {

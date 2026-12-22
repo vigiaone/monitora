@@ -13,12 +13,20 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 
-	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
-	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/testdb"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/vfile"
 )
+
+// apiYAML is apiWorld's fleet.
+const apiYAML = `settings: {lang: en}
+hosts:
+  - {alias: local, label: status}
+  - {alias: web-1, label: web}
+  - {alias: db-1, label: db}
+checks:
+  - {name: site, type: http, hosts: [local], url: "https://user:pass@site.example/health?token=SECRET"}
+`
 
 // apiWorld: a monitora directory with an inventory, a declared check carrying a secret in its
 // URL, a stored state and one ack; and the API on top of it.
@@ -26,22 +34,7 @@ func apiWorld(t *testing.T) (*httptest.Server, *server, string) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	write := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("hosts.list", "local status\nweb-1 web\ndb-1 db\n")
-	write("checks.toml", `[[check]]
-name = "site"
-type = "http"
-hosts = ["local"]
-url = "https://user:pass@site.example/health?token=SECRET"
-`)
-	cfg, err := config.Load(dir, []string{"VIGIA_LANG=en", "VIGIA_DB=" + testdb.Target(t, dir)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg, f := testConf(t, dir, apiYAML, "VIGIA_DB="+testdb.Target(t, dir))
 	st, err := state.Open(cfg.DB, false)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +63,7 @@ url = "https://user:pass@site.example/health?token=SECRET"
 		t.Fatal(err)
 	}
 	st.Close()
-	a := &app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}
+	a := newApp(cfg, f)
 	s := &server{app: a, tk: a.tokens(), now: time.Now}
 	// a request with a token records its last use in the background: wait for that write
 	// before TempDir removes the directory (registered first, so it runs after the server closes)
@@ -205,12 +198,8 @@ func TestAPIReads(t *testing.T) {
 func TestAPIBeforeFirstRun(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	_ = os.WriteFile(filepath.Join(dir, "hosts.list"), []byte("web-1\n"), 0o600)
-	cfg, err := config.Load(dir, []string{"VIGIA_DB=" + testdb.Target(t, dir)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}
+	cfg, f := testConf(t, dir, "hosts: [{alias: web-1}]\n", "VIGIA_DB="+testdb.Target(t, dir))
+	a := newApp(cfg, f)
 	s := &server{app: a, tk: a.tokens(), now: time.Now}
 	// a request with a token records its last use in the background: wait for that write
 	// before TempDir removes the directory (registered first, so it runs after the server closes)
@@ -236,9 +225,8 @@ func TestAPIFollowsVigiaYAML(t *testing.T) {
 	ts, s, tok := apiWorld(t)
 	dir := s.app.cfg.Dir
 	p := filepath.Join(dir, "vigia.yaml")
-	s.app.filePath = p
-	if _, v := apiGet(t, ts.URL+"/api/v1/config", tok); v["source"] != "legacy" {
-		t.Fatalf("config before the file: %v", v)
+	if _, v := apiGet(t, ts.URL+"/api/v1/hosts", tok); len(v["hosts"].([]any)) != 3 {
+		t.Fatalf("hosts before the change: %v", v)
 	}
 	yml := "hosts:\n  - {alias: web-1, label: web}\n  - {alias: cache-1, label: cache}\nacks:\n  - {host: web, check: disk, subject: /, mode: daily}\n"
 	_ = os.WriteFile(p, []byte(yml), 0o600)

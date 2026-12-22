@@ -554,7 +554,7 @@ type apiCheck struct {
 	File        string   `json:"file,omitempty"`
 }
 
-// GET /api/v1/checks: the built-ins and the checks declared in checks.toml.
+// GET /api/v1/checks: the built-ins and the checks declared in vigia.yaml.
 func (s *server) apiChecks(w http.ResponseWriter, _ *http.Request) {
 	cks, err := s.app.loadChecks()
 	if err != nil {
@@ -614,7 +614,7 @@ func (s *server) channels() ([]state.Channel, string) {
 func (s *server) apiConfig(w http.ResponseWriter, _ *http.Request) {
 	type out struct {
 		Version      string   `json:"version"`
-		Source       string   `json:"source"` // "file" (vigia.yaml) or "legacy" (hosts.list, profiles.d/, checks.toml)
+		Source       string   `json:"source"` // "file" (vigia.yaml): since 3.0 the only one
 		Digest       string   `json:"digest,omitempty"`
 		FromLastGood bool     `json:"from_last_good"`
 		Sets         []string `json:"sets"`
@@ -624,13 +624,13 @@ func (s *server) apiConfig(w http.ResponseWriter, _ *http.Request) {
 		Channels []state.Channel `json:"channels"`
 		Quiet    string          `json:"quiet,omitempty"`
 	}
-	v := out{Version: version, Source: "legacy", Sets: []string{}, Language: s.app.cfg.Lang, Label: s.app.cfg.Label}
+	v := out{Version: version, Source: "file", Sets: []string{}, Language: s.app.cfg.Lang, Label: s.app.cfg.Label}
 	v.Channels, v.Quiet = s.channels()
 	if v.Channels == nil {
 		v.Channels = []state.Channel{}
 	}
 	if f := s.app.file.Load(); f != nil {
-		v.Source, v.Digest, v.FromLastGood = "file", f.Digest, f.FromLastGood
+		v.Digest, v.FromLastGood = f.Digest, f.FromLastGood
 		if f.Sets != nil {
 			v.Sets = f.Sets
 		}

@@ -17,10 +17,14 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 
-	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/config"
-	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/i18n"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
 )
+
+// testProviders is the panel's providers file in the tests: local accounts only, no TOTP.
+const testProviders = `auth:
+  providers:
+    - {id: local, type: local, label: Local, totp_level: "off"}
+`
 
 // panelWorld is apiWorld's fleet behind the panel: a TLS server, a local account at level
 // (signed in through the real form) and its client. anon follows no redirect.
@@ -39,20 +43,21 @@ func newPanelWorld(t *testing.T, level string) *panelWorld {
 	ts := httptest.NewUnstartedServer(nil)
 	ts.StartTLS()
 	t.Cleanup(ts.Close)
-	env := []string{"VIGIA_LANG=en", "VIGIA_DB=" + base.app.cfg.DB, "VIGIA_BASE_URL=" + ts.URL, "VIGIA_AUTH=local",
-		"VIGIA_SECRET=" + strings.Repeat("s", 32), "VIGIA_AUTH_KEY=" + strings.Repeat("k", 32), "VIGIA_TOTP_LEVEL=off"}
-	cfg, err := config.Load(dir, env)
-	if err != nil {
+	// the sign-in as deployed: goweb's providers file named in vigia.yaml, its secrets in
+	// watch.env (where `monitora user` finds them too)
+	if err := os.WriteFile(filepath.Join(dir, "auth.yaml"), []byte(testProviders), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l, err := auth.LocalFromEnv("VIGIA", cfg.Get, dir)
+	writeConf(t, dir, apiYAML, "VIGIA_DB="+base.app.cfg.DB+"\nVIGIA_SECRET="+strings.Repeat("s", 32)+"\nVIGIA_AUTH_KEY="+strings.Repeat("k", 32)+"\n")
+	cfg, f := testConf(t, dir, apiYAML+"panel:\n  base_url: "+ts.URL+"\n  sign_in: {providers_file: auth.yaml}\n")
+	a := newApp(cfg, f)
+	l, err := a.localAccounts()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := auth.RunCLI(l.Store, []string{"add", "ana", level, "--password-stdin"}, strings.NewReader("a good long password\n"), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	a := &app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}
 	s, err := a.newServer()
 	if err != nil {
 		t.Fatal(err)
@@ -377,11 +382,8 @@ func TestAPIWritesNeedScope(t *testing.T) {
 // lock out the others (they all arrive from the proxy's address).
 func TestAPIFailuresCountPerClient(t *testing.T) {
 	_, base, readTok := apiWorld(t)
-	cfg, err := config.Load(base.app.cfg.Dir, []string{"VIGIA_LANG=en", "VIGIA_DB=" + base.app.cfg.DB, "VIGIA_TRUSTED_PROXIES=192.0.2.1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := (&app{cfg: cfg, lang: i18n.Lang("en"), stdout: io.Discard, stderr: io.Discard}).newServer()
+	cfg, f := testConf(t, base.app.cfg.Dir, apiYAML+"panel: {trusted_proxies: 192.0.2.1}\n", "VIGIA_DB="+base.app.cfg.DB)
+	s, err := newApp(cfg, f).newServer()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,13 +455,13 @@ func TestPanelTextsInBothLanguages(t *testing.T) {
 // the channel, on or off and the server, never a token, a webhook path or a topic.
 func TestChannelsShownWithoutSecrets(t *testing.T) {
 	dir := t.TempDir()
-	cfg, err := config.Load(dir, []string{"VIGIA_LANG=en", "VIGIA_DB=" + filepath.Join(dir, "x.db"),
-		"MASTODON_URL=https://social.example/api?k=SECRET1", "MASTODON_TARGET=@ops", "MASTODON_TOKEN=SECRET2",
-		"MATTERMOST_WEBHOOK=https://chat.example/hooks/SECRET3", "NTFY_URL=https://push.example", "NTFY_TOPIC=SECRET4",
-		"QUIET_START=23:00", "QUIET_END=07:00"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg, _ := testConf(t, dir, `settings:
+  lang: en
+  mastodon: {url: "https://social.example/api?k=SECRET1", target: "@ops"}
+  ntfy: {url: "https://push.example"}
+  quiet: {from: "23:00", to: "07:00"}
+hosts: [{alias: a}]
+`, "VIGIA_DB="+filepath.Join(dir, "x.db"), "MASTODON_TOKEN=SECRET2", "MATTERMOST_WEBHOOK=https://chat.example/hooks/SECRET3", "NTFY_TOPIC=SECRET4")
 	ch := (&app{cfg: cfg}).channels()
 	got := map[string]state.Channel{}
 	for _, c := range ch {

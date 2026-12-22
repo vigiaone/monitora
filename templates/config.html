@@ -6,7 +6,7 @@
 </section>
 <div class="card">
 <dl class="kv">
-  <div><dt>{{$p.T.cfg_source}}</dt><dd>{{if eq .Source "file"}}<span class="pill ok">vigia.yaml</span> <span class="mono">{{.Digest}}</span>{{if .FromLastGood}} <span class="pill danger">{{$p.T.cfg_lastgood}}</span>{{end}}{{else}}<span class="pill warn">{{$p.T.cfg_legacy}}</span>{{end}}</dd></div>
+  <div><dt>{{$p.T.cfg_source}}</dt><dd><span class="pill ok">vigia.yaml</span> <span class="mono">{{.Digest}}</span>{{if .FromLastGood}} <span class="pill danger">{{$p.T.cfg_lastgood}}</span>{{end}}</dd></div>
   {{if .Sets}}<div><dt>{{$p.T.cfg_sets}}</dt><dd>{{range .Sets}}<span class="pill">{{.}}</span> {{end}}</dd></div>{{end}}
   <div><dt>{{$p.T.cfg_lang}}</dt><dd>{{.Lang}}</dd></div>
   <div><dt>{{$p.T.cfg_label}}</dt><dd>{{.Label}}</dd></div>

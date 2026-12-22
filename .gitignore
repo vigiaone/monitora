@@ -38,3 +38,5 @@ vigia.yaml
 # docker compose: settings and data
 .env
 /data/
+# auth.yaml is the local sign-in setup: only the example is versioned
+/auth.yaml
