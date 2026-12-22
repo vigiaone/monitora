@@ -252,6 +252,7 @@ Then list the hosts and checks in `monitora.yaml` (the aliases are your `~/.ssh/
 docker compose up -d
 docker compose logs monitora    # "monitora X serving the panel and the API on :8080"
 curl -s http://127.0.0.1:8080/healthz     # ok
+curl -s http://127.0.0.1:8080/readyz     # "not ready" while the database is down
 ```
 
 Point your reverse proxy at `127.0.0.1:8080` for `panel.base_url`, and set the address it

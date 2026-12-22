@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
+	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/state"
@@ -65,7 +66,8 @@ func apiWorld(t *testing.T) (*httptest.Server, *server, string) {
 	}
 	st.Close()
 	a := newApp(cfg, f)
-	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	s := &server{app: a, tk: a.tokens(), now: time.Now, probes: probe.New()}
+	s.probes.Check("database", s.ping)
 	// a request with a token records its last use in the background: wait for that write
 	// before TempDir removes the directory (registered first, so it runs after the server closes)
 	t.Cleanup(s.tk.Wait)
@@ -201,7 +203,8 @@ func TestAPIBeforeFirstRun(t *testing.T) {
 	t.Setenv("HOME", dir)
 	cfg, f := testConf(t, dir, "hosts: [{alias: web-1}]\n", "MONITORA_DB="+testdb.Target(t, dir))
 	a := newApp(cfg, f)
-	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	s := &server{app: a, tk: a.tokens(), now: time.Now, probes: probe.New()}
+	s.probes.Check("database", s.ping)
 	// a request with a token records its last use in the background: wait for that write
 	// before TempDir removes the directory (registered first, so it runs after the server closes)
 	t.Cleanup(s.tk.Wait)

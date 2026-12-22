@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -24,6 +23,7 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
+	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 
 	"go.yaml.in/yaml/v4"
 
@@ -44,9 +44,10 @@ import (
 var openapiDoc []byte
 
 type server struct {
-	app *app
-	tk  *auth.Tokens
-	now func() time.Time
+	probes *probe.Probes // /livez, /readyz and the stop
+	app    *app
+	tk     *auth.Tokens
+	now    func() time.Time
 
 	// the panel and the write API (decision 0006): nil when MONITORA_BASE_URL is not set, and
 	// serve is the read-only API it was
@@ -61,7 +62,8 @@ type server struct {
 // newServer builds the server; with MONITORA_BASE_URL set it adds goweb's sign-in (the same
 // variables as the family's other apps: MONITORA_AUTH, MONITORA_SECRET, MONITORA_AUTH_KEY...).
 func (a *app) newServer() (*server, error) {
-	s := &server{app: a, tk: a.tokens(), now: time.Now}
+	s := &server{app: a, tk: a.tokens(), now: time.Now, probes: probe.New()}
+	s.probes.Check("database", s.ping)
 	// the API's failure limit counts per client: behind the proxy that is X-Forwarded-For,
 	// otherwise every caller shares the gateway's address and five bad tokens lock out all
 	proxies, err := auth.ParseProxies(a.cfg.Get("MONITORA_TRUSTED_PROXIES"))
@@ -261,12 +263,6 @@ func (a *app) serve(healthcheck bool) int {
 		MaxHeaderBytes: 16 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	go func() {
-		<-ctx.Done()
-		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(sctx)
-	}()
 	if err := m.Start(ctx, a.cfg.Metrics.Listen); err != nil {
 		slog.Error("serve: " + err.Error())
 		return 1
@@ -276,16 +272,30 @@ func (a *app) serve(healthcheck bool) int {
 	} else {
 		a.log("monitora %s serving the API on %s", version, a.cfg.Listen)
 	}
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := s.probes.Serve(ctx, srv); err != nil {
 		a.log("serve: %v", err)
 		return 1
 	}
 	return 0
 }
 
+// ping is /readyz's check: the database opens and answers.
+func (s *server) ping(ctx context.Context) error {
+	st, release, err := s.store()
+	if err != nil {
+		return err
+	}
+	defer release()
+	return st.DB.PingContext(ctx)
+}
+
+// isProbe: the paths a machine asks, answered in plain text.
+func isProbe(path string) bool { return path == "/healthz" || path == "/livez" || path == "/readyz" }
+
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	s.probes.Register(mux)                      // /livez and /readyz
+	mux.Handle("GET /healthz", s.probes.Live()) // docker's healthcheck and Uptime Kuma
 	s.routes(mux)
 	if s.auth != nil {
 		s.panelRoutes(mux)
@@ -307,7 +317,7 @@ func (s *server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
-		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" || s.auth == nil {
+		if strings.HasPrefix(r.URL.Path, "/api/") || isProbe(r.URL.Path) || s.auth == nil {
 			h.Set("Content-Security-Policy", "default-src 'none'; font-src 'self'; frame-ancestors 'none'")
 		} else {
 			h.Set("Content-Security-Policy", panelCSP)
@@ -336,7 +346,7 @@ func (s *server) recoverPanics(next http.Handler) http.Handler {
 			switch {
 			case strings.HasPrefix(r.URL.Path, "/api/"):
 				api.Error(w, http.StatusInternalServerError, api.CodeInternal, "")
-			case s.auth != nil && r.URL.Path != "/healthz":
+			case s.auth != nil && !isProbe(r.URL.Path):
 				s.panicPage(w, r)
 			default:
 				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)

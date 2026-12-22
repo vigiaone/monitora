@@ -4,6 +4,15 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 4.3.0 — 2026-12-22
+
+### Added
+- `/livez` and `/readyz`, for Kubernetes: the first says the process answers, the second that it
+  can take requests (its database answers and it is not stopping). `/healthz` stays as it was.
+
+### Fixed
+- Stopping or updating the app no longer cuts the requests it was still answering.
+
 ## 4.2.0 — 2026-12-22
 
 ### Added
