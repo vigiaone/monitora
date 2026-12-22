@@ -45,13 +45,14 @@ const centralWhere = "settings.vigia_central"
 const (
 	maxCentralProblems = 300
 	maxCentralText     = 200
+	maxCentralWatch    = 400 // what a check measures, when it alerts
 	centralTimeout     = 30 * time.Second
 )
 
 // centralStatus is the state after a run, fitted to the platform's limits. rows and acks are
 // the database after the run; measured carries this run's messages; now decides which acks
 // are still active.
-func centralStatus(at time.Time, hosts, checksN int, rows []state.Row, acks map[string]state.Ack, measured []*checks.Host, now int64) report.MonitoraStatus {
+func centralStatus(at time.Time, hosts, checksN int, rows []state.Row, acks map[string]state.Ack, measured []*checks.Host, now int64, w centralWatch) report.MonitoraStatus {
 	info := map[string]string{}
 	for _, h := range measured {
 		for _, o := range h.Obs {
@@ -60,7 +61,7 @@ func centralStatus(at time.Time, hosts, checksN int, rows []state.Row, acks map[
 			}
 		}
 	}
-	s := report.MonitoraStatus{At: at, Hosts: hosts, Checks: checksN, Keys: len(rows)}
+	s := report.MonitoraStatus{At: at, Hosts: hosts, Checks: checksN, Keys: len(rows), Watches: w.Watches, Declared: w.Declared}
 	type bad struct {
 		p     report.MonitoraProblem
 		since int64
@@ -158,6 +159,45 @@ func (a *app) reportQuiet() {
 	a.reportCentral(st, nil, len(hosts), len(cks), time.Now())
 }
 
+// centralWatch is what monitora watches, as the overview's box says it (decision 0011): each
+// built-in check from the registry with the base profile's limits filled in, and how many
+// checks of each declared type the file holds. It describes the configuration, so it goes
+// with every status; the platform shows it on its Monitora page.
+type centralWatch struct {
+	Watches  []report.MonitoraWatch
+	Declared []report.MonitoraDeclared
+}
+
+func (a *app) centralWatch() centralWatch {
+	var w centralWatch
+	base := a.cfg.Base.Raw
+	fill := func(s string, vars []string) string {
+		for _, v := range vars {
+			s = strings.ReplaceAll(s, "{"+v+"}", base[v])
+		}
+		return cut(s, maxCentralWatch)
+	}
+	for _, i := range checks.Registered() {
+		w.Watches = append(w.Watches, report.MonitoraWatch{Check: cut(strings.Join(i.Reports, " · "), maxCentralText),
+			What:  report.MonitoraText{En: cut(i.What[0], maxCentralWatch), Pt: cut(i.What[1], maxCentralWatch)},
+			Alert: report.MonitoraText{En: fill(i.Alert[0], i.Thresholds), Pt: fill(i.Alert[1], i.Thresholds)}})
+	}
+	cks, err := a.loadChecks()
+	if err != nil {
+		return w // the built-ins still go
+	}
+	count := map[string]int{}
+	for _, c := range cks {
+		if sp, ok := c.(*checks.Spec); ok {
+			count[sp.Type]++
+		}
+	}
+	for _, ty := range declaredTypes {
+		w.Declared = append(w.Declared, report.MonitoraDeclared{Type: ty, Count: count[ty]})
+	}
+	return w
+}
+
 // reportCentral queues this run's state and sends the queue, when reporting is on. The token is
 // read here, the only place that uses it.
 func (a *app) reportCentral(st *state.Store, measured []*checks.Host, hosts, checksN int, at time.Time) {
@@ -188,7 +228,7 @@ func (a *app) reportCentral(st *state.Store, measured []*checks.Host, hosts, che
 	for k, v := range st.FileAcks {
 		acks[k] = v
 	}
-	data, err := json.Marshal(centralStatus(at, hosts, checksN, rows, acks, measured, time.Now().Unix()))
+	data, err := json.Marshal(centralStatus(at, hosts, checksN, rows, acks, measured, time.Now().Unix(), a.centralWatch()))
 	if err != nil {
 		a.log("vigia central: %v", err)
 		return

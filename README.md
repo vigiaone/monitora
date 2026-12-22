@@ -699,7 +699,10 @@ monitora can also report to [vigia](https://gitlab.gutocarvalho.net/open/vigia/c
 family's dashboard that shows each organization's apps in one place. After every run (in the
 quiet window too, with the state as stored) it sends its state: the counts (hosts, checks,
 keys, alerting, pending, acked) and each key that is not OK, with its host, check, subject,
-state, since, ack mode and the short message. Never the detail (command output, HTTP bodies),
+state, since, ack mode and the short message; and what it watches, as the overview's box says
+it (each built-in check with what it measures and when it alerts at the base profile's limits,
+and how many checks of each declared type), so vigia's Monitora page can summarize it. Never
+the detail (command output, HTTP bodies, the declared checks' targets),
 and nothing of the hosts' credentials. The connection goes out from monitora; vigia never
 reaches into the network.
 

@@ -39,7 +39,7 @@ func TestCentralStatus(t *testing.T) {
 	}
 	web := &checks.Host{Host: inventory.Host{Alias: "web-1", Label: "web"}}
 	web.Report(checks.Obs{Check: "disk", Subject: "/", Bad: true, Msg: "91% used\x1b[31m", Detail: "SECRET command output"})
-	s := centralStatus(time.Unix(now, 0), 3, 5, rows, acks, []*checks.Host{web}, now)
+	s := centralStatus(time.Unix(now, 0), 3, 5, rows, acks, []*checks.Host{web}, now, centralWatch{})
 	if s.Hosts != 3 || s.Checks != 5 || s.Keys != 5 || s.Alerting != 3 || s.Pending != 1 || s.Acked != 2 {
 		t.Fatalf("counts: %+v", s)
 	}
@@ -64,7 +64,7 @@ func TestCentralStatus(t *testing.T) {
 		rows = append(rows, state.Row{Key: strings.Repeat("k", 10) + string(rune('a'+i%26)) + string(rune('a'+i/26)), Label: strings.Repeat("h", 300),
 			Check: "disk", Subject: strings.Repeat("s", 300), State: state.Alerting, Since: now})
 	}
-	s = centralStatus(time.Unix(now, 0), 1, 1, rows, nil, nil, now)
+	s = centralStatus(time.Unix(now, 0), 1, 1, rows, nil, nil, now, centralWatch{})
 	if s.Alerting != 400 || len(s.Problems) > maxCentralProblems || len(s.Problems[0].Host) != maxCentralText {
 		t.Errorf("cut: alerting %d, lines %d, host %d", s.Alerting, len(s.Problems), len(s.Problems[0].Host))
 	}
@@ -97,7 +97,10 @@ func TestReportCentral(t *testing.T) {
 	cfg, f := testConf(t, dir, `settings:
   instance: monitora (test)
   vigia_central: {url: "`+ts.URL+`", token_env: VIGIA_CENTRAL_TOKEN}
+thresholds: {disk_pct: 77}
 hosts: [{alias: web-1, label: web}]
+checks:
+  - {name: site, type: http, hosts: [web-1], url: "https://site.example/health", status: 200}
 `, "MONITORA_DB="+testdb.Target(t, dir), "MONITORA_LOG=-")
 	st, err := state.Open(cfg.DB, false)
 	if err != nil {
@@ -131,6 +134,29 @@ hosts: [{alias: web-1, label: web}]
 	}
 	if s.Alerting != 1 || s.Keys != 1 || s.Checks != 4 || len(s.Problems) != 1 || s.Problems[0].Host != "web" {
 		t.Errorf("status: %+v", s)
+	}
+	// what monitora watches (decision 0011): every built-in, the limits in use, the declared counts
+	if len(s.Watches) != len(checks.Registered()) || s.Watches[0].Check != "reach" {
+		t.Fatalf("watches: %+v", s.Watches)
+	}
+	var disk report.MonitoraWatch
+	for _, w := range s.Watches {
+		if w.Check == "disk · inode" {
+			disk = w
+		}
+		if w.What.En == "" || w.What.Pt == "" || w.Alert.En == "" || w.Alert.Pt == "" || strings.Contains(w.Alert.En+w.Alert.Pt, "{") {
+			t.Errorf("watch %s: %+v", w.Check, w)
+		}
+	}
+	if !strings.Contains(disk.Alert.En, "77%") || !strings.Contains(disk.Alert.Pt, "77%") {
+		t.Errorf("disk's limit as configured: %+v", disk.Alert)
+	}
+	declared := map[string]int{}
+	for _, d := range s.Declared {
+		declared[d.Type] = d.Count
+	}
+	if declared["http"] != 1 || declared["unit"] != 0 || len(s.Declared) != len(declaredTypes) {
+		t.Errorf("declared: %+v", s.Declared)
 	}
 	var n int
 	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM report_queue`).Scan(&n); err != nil || n != 0 {

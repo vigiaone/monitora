@@ -4,6 +4,15 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 4.1.0 — 2026-12-22
+
+### Added
+- The status sent to vigia says what monitora watches (goweb 0.30.0's `watches` and
+  `declared`): each built-in check from the registry with what it measures and when it alerts
+  at the base profile's limits, in en and pt, and how many checks of each declared type. Never
+  the declared checks' names or targets. vigia's Monitora page (centraliza 1.1.0) shows it; an
+  older platform that decodes strictly refuses the status, so update centraliza first.
+
 ## 4.0.0 — 2026-12-22
 
 monitora's own names: `MONITORA_*` variables, `monitora.yaml`, `worker.env` and the host layout of
