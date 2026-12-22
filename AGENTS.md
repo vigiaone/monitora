@@ -28,6 +28,7 @@ it will call).
 gofmt -l .                      # must print nothing
 go vet ./...
 go test -p 1 ./...              # what CI runs
+CGO_ENABLED=1 go test -p 1 -race -shuffle=on ./...   # what CI's go:race job runs (ci-templates go-test.yml)
 MONITORA_BASH_COMMON=$PWD/lib/common.sh go test ./internal/sweep/   # + the live bash oracle (bash >= 4)
 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
 scripts/pre-pr.sh           # every CI gate, locally (Docker only); --quick while iterating
