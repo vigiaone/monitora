@@ -51,6 +51,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 | `openapi.yaml` | the API's contract (OpenAPI 3.1), embedded and served at `/api/v1/openapi.json`; `TestAPIContract` holds it against the routes: change both together |
 | `Dockerfile` | the image, `serve` only (`run` needs the operator's ssh keys and stays on the host) |
 | `docker-compose.yml`, `.env.example`, `contrib/initdb/` | the install the README walks through: `serve` + PostgreSQL (database and role made on first boot); `run` stays in the host's crontab |
+| `deploy/k8s.yaml` | the example for Kubernetes, to copy into the repository that deploys; change it with the README |
 | `internal/config` | secrets (environment < `worker.env`, parsed without a shell) + `monitora.yaml`'s overlay (decision 0010); `Moved`: every former setting variable and its key, refused in the environment and `worker.env`; `LoadForAlert` (rule 13 only); `report.go`: the central platform's settings (`Reporting`, `Central`, through `loads`) |
 | `internal/vfile` | `monitora.yaml` (decisions 0005, 0010): keys → the variable names monitora uses inside, `panel:`, validation, the last good copy, `Channels` (rule 13); `report.go`: `settings.vigia_central` and `settings.instance` (`ReportSettings`, through `settingVars`) |
 | `internal/inventory` | the `Host` type (monitora.yaml's hosts) and `ShortHostname` |

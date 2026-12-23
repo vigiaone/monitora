@@ -1,0 +1,110 @@
+# monitora on Kubernetes: the panel in two replicas. Copy it to
+# the repository that deploys, pin the image to X.Y.Z-BUILD and apply it to your namespace. Not in
+# here: PostgreSQL, the route (Ingress or HTTPRoute, with TLS) and a NetworkPolicy.
+#
+# Before it, in the same namespace:
+#   ConfigMap monitora-config   monitora.yaml from config.example.yaml, trusted_proxies = your pod network
+#                               (and auth.yaml, when providers_file names it)
+#   Secret    monitora-panel    MONITORA_SECRET, MONITORA_AUTH_KEY and the rest of panel.env.example
+#   Secret    monitora-db       MONITORA_DB, the postgres:// DSN (not SQLite: the pods share it)
+#   Secret    monitora-auth-db  MONITORA_AUTH_DB, DSN of the role monitora_auth (README > Several replicas)
+#
+# `monitora run` is not here: it stays on a host outside what it watches, with the SSH keys, pointed
+# at the same database (README > Install).
+#
+# First account, when the config has local accounts:
+#   kubectl exec -it deploy/monitora -- /monitora user add ana admin
+#
+# The probes: /livez says the process answers, /readyz that it can take requests (the database
+# answers and the pod is not stopping). Never /readyz as livenessProbe: a database that is down
+# would restart every pod, and a restart does not bring it back.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitora
+  labels: { app: monitora }
+spec:
+  # Without MONITORA_AUTH_DB the sign-in data is in files: then 1 replica, strategy Recreate and a volume.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } # the new pod answers before an old one goes
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app: monitora }
+  template:
+    metadata:
+      labels: { app: monitora }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30 # it takes up to 25 s: 5 unready, 20 for the requests in flight
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      # imagePullSecrets: [{ name: regcred }] # when your registry asks for a login
+      topologySpreadConstraints: # not both on one node, when there is a choice
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector: { matchLabels: { app: monitora } }
+      containers:
+      - name: monitora
+        image: registry.gutocarvalho.net/images/monitora:X.Y.Z-BUILD
+        env:
+        - { name: MONITORA_CONFIG, value: /config/monitora.yaml }
+        envFrom:
+        - secretRef: { name: monitora-panel }
+        - secretRef: { name: monitora-db }
+        - secretRef: { name: monitora-auth-db }
+        ports:
+        - { name: http, containerPort: 8080 }
+        # - { name: metrics, containerPort: 9090 } # with metrics.listen ":9090" in the file; not on the route
+        startupProbe:
+          httpGet: { path: /livez, port: http }
+          periodSeconds: 2
+          timeoutSeconds: 2
+          failureThreshold: 30
+        readinessProbe:
+          httpGet: { path: /readyz, port: http }
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet: { path: /livez, port: http }
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+        resources:
+          requests: { cpu: 10m, memory: 32Mi }
+          limits: { memory: 128Mi }
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: { drop: [ALL] }
+        volumeMounts:
+        - { name: config, mountPath: /config, readOnly: true } # the folder, not subPath: a changed file is seen
+        - { name: tmp, mountPath: /tmp }
+      volumes:
+      - name: config
+        configMap: { name: monitora-config }
+      - name: tmp
+        emptyDir: { sizeLimit: 16Mi }
+---
+# a node being drained takes one panel at a time
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: monitora }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: monitora } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: monitora }
+spec:
+  selector: { app: monitora }
+  ports:
+  - { name: http, port: 80, targetPort: http }

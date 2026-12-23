@@ -403,10 +403,11 @@ secrets from a file only root reads: `--env-file panel.env` (`MONITORA_SECRET`, 
 OIDC client's). The sessions ended by sign-out go beside the tokens, here `/data/db/sessions.json`. With SQLite
 a "Run now" from the panel needs the database file read-write in the container.
 
-**Kubernetes.** Run the image as a Deployment, with one replica unless you follow [Several replicas](#several-replicas): `monitora.yaml` and `auth.yaml`
-in a ConfigMap mounted at `/config` (`MONITORA_CONFIG=/config/monitora.yaml`), the panel's secrets and `MONITORA_DB` (a PostgreSQL you provide) in a
-Secret through `envFrom`, a small volume at `/data/db` for `tokens.json` and `users.json`, and your
-ingress terminating TLS. `run` stays on a host with the SSH keys, pointed at the same database.
+**Kubernetes.** [`deploy/k8s.yaml`](deploy/k8s.yaml) has the panel in two replicas, with
+their probes (`/livez`, `/readyz`), limits and a `PodDisruptionBudget`. Its first lines list the ConfigMap and the
+Secrets it expects; you provide PostgreSQL and the route. The accounts and sessions are in the
+database ([Several replicas](#several-replicas)), so no volume is needed. `run` stays
+on a host with the SSH keys, pointed at the same database.
 
 #### Several replicas
 
