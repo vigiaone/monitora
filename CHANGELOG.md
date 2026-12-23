@@ -4,6 +4,13 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 4.4.0 — 2026-12-23
+
+### Added
+- The panel can run more than one replica: with `MONITORA_AUTH_DB` its accounts, API tokens, ended
+  sessions and failed sign-ins are in a database instead of files. What the files hold is taken in
+  at the first start. Without the variable nothing changes, and `run` stays on one host.
+
 ## 4.3.0 — 2026-12-22
 
 ### Added

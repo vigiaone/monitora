@@ -1,6 +1,6 @@
 // Package config reads monitora's settings: every setting comes from monitora.yaml (the
 // overlay vfile builds), and the environment and worker.env hold only secrets and where things
-// are (MONITORA_DB, MONITORA_CONFIG, MONITORA_DIR, MONITORA_LOG, MONITORA_LISTEN). A former
+// are (MONITORA_DB, MONITORA_AUTH_DB, MONITORA_CONFIG, MONITORA_DIR, MONITORA_LOG, MONITORA_LISTEN). A former
 // setting still set there refuses the start, naming the variable and its key, never the value;
 // so does a variable 4.0 renamed (VIGIA_DB, MASTODON_TOKEN...: Renamed), naming the new name.
 // worker.env is a shell-style KEY=value file (it wins over the environment, as when bash

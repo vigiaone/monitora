@@ -53,10 +53,11 @@ func newPanelWorld(t *testing.T, level string) *panelWorld {
 	writeConf(t, dir, apiYAML, "MONITORA_DB="+base.app.cfg.DB+"\nMONITORA_SECRET="+strings.Repeat("s", 32)+"\nMONITORA_AUTH_KEY="+strings.Repeat("k", 32)+"\n")
 	cfg, f := testConf(t, dir, apiYAML+"panel:\n  base_url: "+ts.URL+"\n  sign_in: {providers_file: auth.yaml}\n")
 	a := newApp(cfg, f)
-	l, err := a.localAccounts()
+	l, closeAuth, err := a.localAccounts()
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer closeAuth()
 	if err := auth.RunCLI(l.Store, []string{"add", "ana", level, "--password-stdin"}, strings.NewReader("a good long password\n"), io.Discard); err != nil {
 		t.Fatal(err)
 	}

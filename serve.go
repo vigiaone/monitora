@@ -22,6 +22,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth/authdb"
 	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 
@@ -54,6 +55,8 @@ type server struct {
 	auth *auth.Auth
 	tmpl *template.Template
 
+	closeAuth func() // closes the sign-in database, if there is one (signInDB)
+
 	mu  sync.Mutex
 	pg  *state.Store // PostgreSQL: one read-only pool for the process, opened on first use
 	pgw *state.Store // and one read-write pool for the panel's and the API's changes
@@ -72,7 +75,7 @@ func (a *app) newServer() (*server, error) {
 	}
 	s.tk.TrustedProxies = proxies
 	if a.cfg.Get("MONITORA_BASE_URL") == "" {
-		return s, nil
+		return s, s.signIn(&auth.Config{}) // the API alone: only its tokens
 	}
 	ac, err := a.authConfig()
 	if err != nil {
@@ -95,7 +98,11 @@ func (a *app) newServer() (*server, error) {
 		}
 		a.log("access: %s provider=%s account=%q level=%s detail=%q", e.Kind, e.Provider, e.Account, e.Level, e.Detail)
 	}
+	if err := s.signIn(&ac); err != nil {
+		return nil, err
+	}
 	if s.auth, err = auth.New(ac); err != nil {
+		s.closeAuth()
 		return nil, err
 	}
 	// /admin/users revokes the API tokens a local account made when it is disabled, demoted or
@@ -105,6 +112,33 @@ func (a *app) newServer() (*server, error) {
 	}
 	s.tmpl = parseTemplates()
 	return s, nil
+}
+
+// authDBEnv names the sign-in database; it holds a password, so a variable.
+const authDBEnv = "MONITORA_AUTH_DB"
+
+// signInDB puts the accounts, API tokens, ended sessions and failed sign-ins in the database of
+// MONITORA_AUTH_DB when it is set, so several replicas of the panel answer as one (decision
+// 0013); without it they stay in their files. What the files hold comes in the first time.
+// serve and the user and token commands all go through here. Call close when done.
+func (a *app) signInDB(ac *auth.Config, t *auth.Tokens) (close func(), err error) {
+	target := strings.TrimSpace(a.cfg.Get(authDBEnv))
+	if target == "" {
+		return func() {}, nil
+	}
+	d, err := authdb.Setup(target, ac, t)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", authDBEnv, err)
+	}
+	return func() { d.SQL.Close() }, nil
+}
+
+// signIn is signInDB for the server, which is not ready without that database.
+func (s *server) signIn(ac *auth.Config) (err error) {
+	if s.closeAuth, err = s.app.signInDB(ac, s.tk); err == nil && ac.DB != nil {
+		s.probes.Check("sign-in database", ac.DB.SQL.PingContext)
+	}
+	return err
 }
 
 // store opens the database read-only for one request. A SQLite file is opened per request
@@ -257,6 +291,7 @@ func (a *app) serve(healthcheck bool) int {
 		slog.Error("serve: " + err.Error())
 		return 1
 	}
+	defer s.closeAuth()
 	m := s.newMetrics()
 	srv := &http.Server{Addr: a.cfg.Listen, Handler: m.HTTP(s.handler()), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,

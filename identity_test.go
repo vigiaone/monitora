@@ -137,10 +137,11 @@ func TestProductionIdentity(t *testing.T) {
 	if got := hex.EncodeToString(l.Key); got != "dc4c5d17d972b66638dd360cf701ca3d0d7ef3b06c5156cd4de5da931555d567" {
 		t.Fatalf("TOTP sealing key %s", got)
 	}
-	cl, err := a.localAccounts() // `monitora user`: the same accounts and key
+	cl, closeAuth, err := a.localAccounts() // `monitora user`: the same accounts and key
 	if err != nil || !bytes.Equal(cl.Key, l.Key) || cl.Store.(*auth.FileStore).Path != filepath.Join(dir, "db", "users.json") {
 		t.Fatalf("monitora user's accounts: %v", err)
 	}
+	closeAuth()
 	ac, err := auth.FromEnv(envPrefix, a.cfg.Get, a.cfg.Dir)
 	if err != nil {
 		t.Fatal(err)

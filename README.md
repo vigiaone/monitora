@@ -328,6 +328,7 @@ expansion is refused) and wins over the environment.
 | `VIGIA_CENTRAL_TOKEN` | — | the installation's token at vigia, under the name `settings.vigia_central.token_env` gives (`VIGIA_CENTRAL_*`) |
 | `MONITORA_SECRET`, `MONITORA_AUTH_KEY` | — | 32+ characters each, different: the panel's cookies and TOTP secrets |
 | the providers file's `client_id_env`, `client_secret_env` | — | an OIDC provider's client (e.g. `MONITORA_LOGIN_CLIENT_ID`, `MONITORA_LOGIN_CLIENT_SECRET`) |
+| `MONITORA_AUTH_DB` | — | the panel's accounts, API tokens and ended sessions in a database instead of files, for [several replicas](#several-replicas); in `panel.env`, never `worker.env` |
 | `MONITORA_DB` | `DIR/state.db` | the state: a SQLite file or a `postgres://` DSN ([decision 0004](docs/decisions/0004-postgresql-state.md)) |
 | `MONITORA_CONFIG` | `DIR/config/monitora.yaml`, else `DIR/monitora.yaml` | the configuration file ([decision 0005](docs/decisions/0005-vigia-yaml.md)) |
 | `MONITORA_DIR` | the current directory | DIR, when `--dir` is not given (the image sets `/data`) |
@@ -402,10 +403,31 @@ secrets from a file only root reads: `--env-file panel.env` (`MONITORA_SECRET`, 
 OIDC client's). The sessions ended by sign-out go beside the tokens, here `/data/db/sessions.json`. With SQLite
 a "Run now" from the panel needs the database file read-write in the container.
 
-**Kubernetes.** Run the image as a Deployment with one replica: `monitora.yaml` and `auth.yaml`
+**Kubernetes.** Run the image as a Deployment, with one replica unless you follow [Several replicas](#several-replicas): `monitora.yaml` and `auth.yaml`
 in a ConfigMap mounted at `/config` (`MONITORA_CONFIG=/config/monitora.yaml`), the panel's secrets and `MONITORA_DB` (a PostgreSQL you provide) in a
 Secret through `envFrom`, a small volume at `/data/db` for `tokens.json` and `users.json`, and your
 ingress terminating TLS. `run` stays on a host with the SSH keys, pointed at the same database.
+
+#### Several replicas
+
+The panel can run more than once when `MONITORA_DB` is PostgreSQL and nothing it needs is in its
+folder. Give the sign-in data a role and a schema of its own and set `MONITORA_AUTH_DB` in the
+panel's secrets:
+
+```sql
+CREATE ROLE monitora_auth LOGIN PASSWORD '...';
+GRANT CONNECT ON DATABASE monitora TO monitora_auth;
+\c monitora
+CREATE SCHEMA auth AUTHORIZATION monitora_auth;
+ALTER ROLE monitora_auth SET search_path = auth;
+```
+
+`MONITORA_AUTH_DB=postgres://monitora_auth:...@postgres:5432/monitora?sslmode=disable`. Start one
+first, with `/data/db` still mounted and the old one stopped: it takes in the accounts, tokens and
+ended sessions it finds there, and from then on uses only the database. The files stay as they
+were: going back to them brings back an account disabled or a token revoked since. Run `monitora
+user` and `monitora token` in the panel's container, where the variable is; without it they change
+the files. `run` stays on one host.
 
 **From source.** `CGO_ENABLED=0 go build -o monitora .` (Go 1.26), then the steps above with
 `./monitora`.

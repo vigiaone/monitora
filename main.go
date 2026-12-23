@@ -167,21 +167,28 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "serve":
 		return app.serve(*healthcheck)
 	case "user": // the panel's local accounts: the providers file's local provider
-		l, err := app.localAccounts()
+		l, closeAuth, err := app.localAccounts()
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
+		defer closeAuth()
 		// deleting, disabling or demoting an account also revokes the API tokens it made on the web,
 		// and a new account under an old name starts with none (goweb 0015)
-		l.Tokens = app.tokens()
 		if err := l.CLI().Run(fs.Args(), os.Stdin, stdout); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}
 		return 0
 	case "token":
-		if err := auth.RunTokenCLI(app.tokens(), fs.Args(), stdout); err != nil {
+		t := app.tokens()
+		closeAuth, err := app.signInDB(&auth.Config{}, t)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		defer closeAuth()
+		if err := auth.RunTokenCLI(t, fs.Args(), stdout); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -290,20 +297,24 @@ func (a *app) hosts() ([]inventory.Host, error) {
 
 // localAccounts is the providers file's local provider (panel.sign_in.providers_file), for the
 // user command: the same accounts file and TOTP rule the panel uses.
-func (a *app) localAccounts() (*auth.Local, error) {
+func (a *app) localAccounts() (l *auth.Local, closeAuth func(), err error) {
 	if a.cfg.Get("MONITORA_AUTH_CONFIG") == "" {
-		return nil, errors.New("no local accounts: set panel.base_url and panel.sign_in.providers_file in monitora.yaml, with a provider of type local")
+		return nil, nil, errors.New("no local accounts: set panel.base_url and panel.sign_in.providers_file in monitora.yaml, with a provider of type local")
 	}
 	ac, err := a.authConfig()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, p := range ac.Providers {
 		if l, ok := p.(*auth.Local); ok {
-			return l, nil
+			l.Tokens = a.tokens()
+			if closeAuth, err = a.signInDB(&ac, l.Tokens); err != nil {
+				return nil, nil, err
+			}
+			return l, closeAuth, nil
 		}
 	}
-	return nil, errors.New("the providers file has no provider of type local")
+	return nil, nil, errors.New("the providers file has no provider of type local")
 }
 
 // fileAck refuses (with a message) to change an ack that monitora.yaml holds.

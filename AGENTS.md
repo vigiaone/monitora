@@ -85,7 +85,7 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 6. **known_hosts is enforced and never written.**
 7. **Secrets only in `worker.env` or the environment** (chmod 600, gitignored), never in logs or
    errors (URLs are reduced to scheme://host), and **only secrets there** (decision 0010): with
-   where things are (`MONITORA_DB`, `MONITORA_CONFIG`, `MONITORA_DIR`, `MONITORA_LOG`, `MONITORA_LISTEN`), nothing
+   where things are (`MONITORA_DB`, `MONITORA_AUTH_DB`, `MONITORA_CONFIG`, `MONITORA_DIR`, `MONITORA_LOG`, `MONITORA_LISTEN`), nothing
    else; a former setting there refuses the start naming its key, never the value
    (`TestFormerSettingsRefused`, `TestFormerSettingRefusesTheStart`), and so does a 3.x name
    (`config.Renamed`, `watch.env`, `vigia.yaml`: decision 0012, `TestRenamedRefused`,
@@ -147,6 +147,10 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
     runs it (`TestRegisteredContract`). Don't add a check anywhere else, and keep a new one's
     default quiet on a healthy fleet: every host gets it on the next deploy. [docs/adding-a-check.md](docs/adding-a-check.md) has a complete example
     and the three ways (declared, built-in, a new declared type).
+19. **The panel can run several replicas** (decision 0013). Accounts, tokens and ended sessions go
+    through `signInDB`, in `serve` and in the `user` and `token` commands; nothing two replicas
+    would disagree on stays in memory (`TestReplicas`). `run` stays on one host and never gets
+    `MONITORA_AUTH_DB`.
 
 ## Releasing
 
