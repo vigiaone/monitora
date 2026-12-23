@@ -115,7 +115,7 @@ crontab and writes to that PostgreSQL. Set aside half an hour.
   webhook or an ntfy topic (step 3).
 - **One address behind HTTPS** for the panel (e.g. `monitora.example.org`); the sign-in cookie
   needs HTTPS. Without a panel the API still works (leave `panel.base_url` out of `monitora.yaml`).
-- **Docker** with compose on the runner host. `run` uses a linux/amd64 static binary (step 5).
+- **Docker** with compose on the runner host. `run` uses a static Linux binary, amd64 or arm64 (step 5).
 
 ```sh
 git clone https://gitlab.gutocarvalho.net/open/vigia/monitora.git && cd monitora
@@ -265,7 +265,7 @@ restart monitora` after. Then:
 
 **Schedule `run`.** It runs on the host, from the same directory (`--dir .` reads
 `config/monitora.yaml` and `worker.env` there). Take the binary out of the same image `serve` runs, or build it with Go 1.26
-(`CGO_ENABLED=0 go build -o monitora .`). The image is linux/amd64 only: on another
+(`CGO_ENABLED=0 go build -o monitora .`). The image is for linux/amd64 and linux/arm64: on another
 architecture, build it.
 
 ```sh
@@ -374,7 +374,7 @@ holds `tokens.json` and `users.json`, `./data/postgres` the database.
 
 ```sh
 # on the runner (outside the infrastructure it watches)
-install -m 0755 monitora-X.Y.Z-BUILD-linux-amd64 ~/bin/monitora     # the CI artifact, or go build
+install -m 0755 monitora-X.Y.Z-BUILD-linux-amd64 ~/bin/monitora     # the CI artifact (or -arm64), or go build
 mkdir -p ~/monitora/config && cd ~/monitora
 cp worker.env.example worker.env && chmod 600 worker.env         # the channels' secrets
 cp config.example.yaml config/monitora.yaml                       # every setting, hosts and checks
@@ -839,7 +839,7 @@ locally, with only Docker and git. [CONTRIBUTING.md](CONTRIBUTING.md) has the re
 `registry.gutocarvalho.net/images/monitora:X.Y.Z-BUILD`
 ([public](https://gitlab.gutocarvalho.net/images/monitora/container_registry): pulling needs no
 account), also tagged `X.Y.Z` and `latest`; pin the `X.Y.Z-BUILD` tag in production. CI also keeps
-a linux/amd64 binary of `run` as an artifact. What changed in each one: [CHANGELOG](CHANGELOG.md).
+the Linux binaries of `run` (amd64, arm64) as an artifact. What changed in each one: [CHANGELOG](CHANGELOG.md).
 
 **Formerly vigia.** Since 2.6.0 the project is called monitora; "vigia" is now the name of the
 family and of its central dashboard. The binary and the image are `monitora`. Until 3.x the
