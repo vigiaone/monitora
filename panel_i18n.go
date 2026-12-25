@@ -31,6 +31,7 @@ var panelT = map[string]map[string]string{
 
 		"hero_a":            "A frota,",
 		"hero_b":            "agora",
+		"uses":              "Usa",
 		"lede":              "O que o monitora mediu na última rodada: o que está em alerta, o que está esperando para alertar e o que alguém silenciou.",
 		"last_run":          "última rodada",
 		"requested_by":      "pedida por",
@@ -199,6 +200,7 @@ var panelT = map[string]map[string]string{
 
 		"hero_a":            "The fleet,",
 		"hero_b":            "now",
+		"uses":              "Uses",
 		"lede":              "What monitora measured in its last run: what is alerting, what is waiting to alert and what someone silenced.",
 		"last_run":          "last run",
 		"requested_by":      "requested by",

@@ -4,6 +4,12 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 4.4.1 — 2026-12-25
+
+### Added
+- The panel's overview says what the module uses to do its work, with links: OpenSSH, systemd,
+  dig, OpenSSL and Proxmox VE.
+
 ## 4.4.0 — 2026-12-23
 
 ### Added

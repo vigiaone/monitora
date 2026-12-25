@@ -3,6 +3,7 @@
   <p class="kicker">gutocarvalho.net · monitora</p>
   <h1>{{$p.T.hero_a}} <em>{{$p.T.hero_b}}</em></h1>
   <p class="lede">{{$p.T.lede}}</p>
+  <p class="small">{{$p.T.uses}}: <a href="https://www.openssh.com/">OpenSSH</a>, <a href="https://systemd.io/">systemd</a>, <a href="https://www.isc.org/bind/">dig (BIND)</a>, <a href="https://www.openssl.org/">OpenSSL</a>, <a href="https://www.proxmox.com/en/products/proxmox-virtual-environment/overview">Proxmox VE</a></p>
   {{with .Run}}{{if .When}}<span class="stamp"><i></i>{{$p.T.last_run}} {{.Ago}}{{if .RequestedBy}} · {{$p.T.requested_by}} {{.RequestedBy}}{{end}}</span>{{end}}{{end}}
 </section>
 
