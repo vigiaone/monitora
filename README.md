@@ -11,8 +11,26 @@ gutocarvalho.net fleet's panel is [monitora.gutocarvalho.net](https://monitora.g
 [registra](https://gitlab.gutocarvalho.net/open/vigia/registra), and reports to
 [vigia](https://gitlab.gutocarvalho.net/open/vigia/centraliza), the stack's central dashboard.
 
+## Made for agents
+
+> **The goal of monitora is to be used by an agent, through the API.** The web panel is
+> information for people. The API is for automation and, above all, for the agent that does the
+> work with you.
+
+1. **The agent reads** what is alerting (`GET /api/v1/problems`).
+2. **It plans:** finds the cause and writes the plan to fix it.
+3. **You approve** the plan, or change it.
+4. **It carries out** the approved plan on your machines, with its own access, and checks the
+   result.
+
+A first request: *"What is alerting? Find the cause and write the plan to fix it."*
+
+The setup is ready to use in [open/vigia/agente](https://gitlab.gutocarvalho.net/open/vigia/agente): SSH keys, vault, work rules, a skill
+and the [guide](https://gitlab.gutocarvalho.net/open/vigia/agente/-/blob/main/docs/guide.md) ([português](https://gitlab.gutocarvalho.net/open/vigia/agente/-/blob/main/docs/guide.pt.md)).
+
 ## Contents
 
+- [Made for agents](#made-for-agents)
 - [How it works](#how-it-works)
 - [What it checks](#what-it-checks)
 - [Anti-noise](#anti-noise)
