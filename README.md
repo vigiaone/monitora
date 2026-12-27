@@ -100,7 +100,10 @@ A state machine per `host + check + subject` (OK → PENDING → ALERTING):
 
 ## Install
 
-monitora runs on any Linux host with Docker. [`docker-compose.yml`](docker-compose.yml) brings
+monitora is made and tested for containers: Docker Compose, described here, or
+[Kubernetes](#other-ways-to-run). Running the panel outside one is not recommended. The exception is
+`monitora run`, the watcher: it stays on the host by design, because your SSH keys never go into a
+container. It runs on any Linux host with Docker. [`docker-compose.yml`](docker-compose.yml) brings
 `monitora serve` (the API and the panel) and PostgreSQL; `monitora run` goes in the same host's
 crontab and writes to that PostgreSQL. Set aside half an hour.
 
@@ -370,7 +373,8 @@ holds `tokens.json` and `users.json`, `./data/postgres` the database.
 
 ### Other ways to run
 
-**The binary and cron, with SQLite.** No Docker and no panel: the state in `DIR/state.db`.
+**The watcher alone, with SQLite.** No Docker and no panel, only `monitora run` from cron: the state
+in `DIR/state.db`.
 
 ```sh
 # on the runner (outside the infrastructure it watches)
@@ -430,8 +434,10 @@ were: going back to them brings back an account disabled or a token revoked sinc
 user` and `monitora token` in the panel's container, where the variable is; without it they change
 the files. `run` stays on one host.
 
-**From source.** `CGO_ENABLED=0 go build -o monitora .` (Go 1.26), then the steps above with
-`./monitora`.
+**The panel outside a container: not recommended.** `monitora serve` is made and tested for
+containers, with Docker Compose or Kubernetes; as a binary on the machine it is not tested, and the
+container's isolation (read-only, no privileges) is lost. To develop,
+`CGO_ENABLED=0 go build -o monitora .` (Go 1.26).
 
 ## API
 

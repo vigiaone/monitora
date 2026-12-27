@@ -4,6 +4,16 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 4.5.0 — 2026-12-27
+
+### Added
+- With `vigia_central`, each report says where the watcher runs, which it finds out by itself
+  (goweb 0.40). `monitora run` stays on the host, so the platform shows it directly on the machine.
+
+### Changed
+- The README says it: the panel is made and tested for containers, and running it directly on a
+  machine is not recommended. Only `monitora run` belongs on the host.
+
 ## 4.4.1 — 2026-12-25
 
 ### Added
