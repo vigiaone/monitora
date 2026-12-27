@@ -4,6 +4,15 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 4.6.0 — 2026-12-27
+
+### Added
+- The running version beside the name at the top of every page, and in the footer where monitora runs
+  (Kubernetes, Docker, Podman or directly on the machine).
+- Administrators see a notice at the top when a new version is out. The panel looks it up once a day
+  in the public repository and registry, and sends nothing about the installation;
+  `panel.updates.check: false` turns it off (goweb 0.41, its decision 0022).
+
 ## 4.5.0 — 2026-12-27
 
 ### Added

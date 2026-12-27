@@ -854,6 +854,11 @@ variables and files kept the old name (`VIGIA_*`, `vigia.yaml`, `watch.env`); 4.
 the CHANGELOG's 4.0 says how), keeping what accounts, sessions, tokens and the state depend on:
 the `vigia_` token prefix, the `__Host-vigia` and `vigia_lang` cookies, the files and the database.
 
+The panel shows the running version at the top and, in the footer, where it runs. Once a day it looks
+up the latest one in the public repository and registry and tells the administrators, on the page,
+when there is a new version. Nothing about the installation is sent; `panel.updates.check: false` in
+`monitora.yaml` turns it off.
+
 ## Metrics and logs
 
 With `panel.metrics.listen` set in `monitora.yaml` (`127.0.0.1:9090`; in a container `":9090"`), the panel answers `GET /metrics` on that port, in the Prometheus text

@@ -100,6 +100,7 @@ var Moved = []struct{ Var, Key string }{
 	{"MONITORA_BASE_URL", "panel.base_url"}, {"MONITORA_AUTH_CONFIG", "panel.sign_in.providers_file"},
 	{"MONITORA_SESSIONS_FILE", "panel.sign_in.sessions_file"}, {"MONITORA_TOKENS", "panel.tokens_file"},
 	{"MONITORA_TRUSTED_PROXIES", "panel.trusted_proxies"}, {"MONITORA_METRICS_LISTEN", "panel.metrics.listen"},
+	{"MONITORA_UPDATES_CHECK", "panel.updates.check"},
 	// gone, not moved: their place is named instead of a key
 	{"WATCH_HOSTS", "hosts in monitora.yaml"}, {"MONITORA_CHECKS", "checks in monitora.yaml"},
 	{"MONITORA_SESSION_TTL", "auth.session_ttl in the providers file"},
@@ -186,6 +187,7 @@ type Config struct {
 
 	Listen   string         // MONITORA_LISTEN: serve's address (default :8080)
 	Tokens   string         // panel.tokens_file or <dir>/tokens.json: the API's tokens
+	Updates  bool           // panel.updates.check: the panel looks up new versions once a day (default true)
 	Metrics  metrics.Config // panel.metrics: serve's /metrics listener; off when empty
 	LateMins int            // settings.late_minutes: serve's health degrades when the last run is older (default 45)
 
@@ -328,6 +330,7 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 		KumaPushURL:    get("MONITORA_KUMA_PUSH_URL", ""),
 		Listen:         get("MONITORA_LISTEN", ":8080"),
 		Metrics:        metrics.Config{Listen: get("MONITORA_METRICS_LISTEN", "")},
+		Updates:        get("MONITORA_UPDATES_CHECK", "true") != "false",
 		Tokens:         get("MONITORA_TOKENS", filepath.Join(dir, "tokens.json")),
 	}
 	intVar := func(k, def string, min int) int {
@@ -349,6 +352,9 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 	c.LateMins = intVar("MONITORA_LATE_MINUTES", "45", 5)
 	if _, port, err := net.SplitHostPort(c.Listen); err != nil || port == "" {
 		errs = append(errs, "MONITORA_LISTEN must be host:port or :port")
+	}
+	if v := get("MONITORA_UPDATES_CHECK", "true"); v != "true" && v != "false" {
+		errs = append(errs, "panel.updates.check must be true or false")
 	}
 	if err := c.Metrics.Check(); err != nil {
 		errs = append(errs, "panel."+err.Error())

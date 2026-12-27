@@ -130,6 +130,9 @@ type Panel struct {
 	Metrics *struct {
 		Listen *string `yaml:"listen,omitempty"` // MONITORA_METRICS_LISTEN: serve's /metrics (goweb metrics)
 	} `yaml:"metrics,omitempty"`
+	Updates *struct {
+		Check *string `yaml:"check,omitempty"` // MONITORA_UPDATES_CHECK: the panel's daily lookup of new versions (goweb release)
+	} `yaml:"updates,omitempty"`
 }
 
 func (p Panel) vars(set func(k string, v *string)) {
@@ -142,6 +145,9 @@ func (p Panel) vars(set func(k string, v *string)) {
 	}
 	if m := p.Metrics; m != nil {
 		set("MONITORA_METRICS_LISTEN", m.Listen)
+	}
+	if u := p.Updates; u != nil {
+		set("MONITORA_UPDATES_CHECK", u.Check)
 	}
 }
 

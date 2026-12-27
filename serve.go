@@ -25,6 +25,7 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/auth/authdb"
 	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"gitlab.gutocarvalho.net/open/base/goweb/probe"
+	"gitlab.gutocarvalho.net/open/base/goweb/release"
 
 	"go.yaml.in/yaml/v4"
 
@@ -45,7 +46,8 @@ import (
 var openapiDoc []byte
 
 type server struct {
-	probes *probe.Probes // /livez, /readyz and the stop
+	latest *release.Checker // the latest version of the app; nil with updates.check off (goweb 0022)
+	probes *probe.Probes    // /livez, /readyz and the stop
 	app    *app
 	tk     *auth.Tokens
 	now    func() time.Time
@@ -298,6 +300,10 @@ func (a *app) serve(healthcheck bool) int {
 		MaxHeaderBytes: 16 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if s.auth != nil && a.cfg.Updates {
+		s.latest = release.New("open/vigia", "monitora")
+		go s.latest.Run(ctx)
+	}
 	if err := m.Start(ctx, a.cfg.Metrics.Listen); err != nil {
 		slog.Error("serve: " + err.Error())
 		return 1

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/release"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/relnotes"
@@ -80,6 +81,7 @@ func parseTemplates() *template.Template {
 // page is what every template gets.
 type page struct {
 	Lang, Family, Version, Path string
+	Release                     release.View // the version, the notice of a new one, where it runs
 	T                           map[string]string
 	User                        *auth.User
 	Editor                      bool
@@ -113,7 +115,7 @@ func (s *server) language(w http.ResponseWriter, r *http.Request) string {
 
 func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	lang := s.language(w, r)
-	p := page{Lang: lang, Family: "gcn", Version: version, Path: r.URL.Path, T: panelT[lang],
+	p := page{Lang: lang, Family: "gcn", Version: version, Release: s.latest.View("monitora", version, lang, false), Path: r.URL.Path, T: panelT[lang],
 		Next: r.URL.Path, Durations: ackDurations}
 	if r.URL.RawQuery != "" {
 		q := r.URL.Query()
@@ -124,6 +126,7 @@ func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 		}
 	}
 	if u, ok := s.auth.User(r); ok {
+		p.Release = s.latest.View("monitora", version, lang, u.Level >= auth.Admin)
 		p.User = &u
 		p.Editor = u.Level >= auth.Editor
 		p.Local = u.Provider == "local"

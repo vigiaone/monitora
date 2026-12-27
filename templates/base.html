@@ -12,6 +12,7 @@
 <div class="wrap">
 <header class="top">
   <a class="brand" href="/"><span class="bubble"></span>monitora</a>
+  {{.Release.Header}}
   <nav class="toplinks">
     {{if .User}}<a class="toggle" href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>{{.T.nav_overview}}</a>
     <a class="toggle" href="/hosts"{{if eq .Path "/hosts"}} aria-current="page"{{end}}>{{.T.nav_hosts}}</a>
@@ -33,7 +34,7 @@
 
 {{define "foot"}}</main>
 <footer>
-  <a href="/release-notes">monitora {{.Version}}</a> ·
+  <a href="/release-notes">monitora {{.Version}}</a> · {{.Release.Footer}} ·
   <a href="https://gitlab.gutocarvalho.net/open/vigia/monitora">{{.T.source}}</a> ·
   {{.T.part_of}} <a href="https://gutocarvalho.net">gutocarvalho.net</a>{{if not .User}} · <a href="/login">{{.T.sign_in}}</a>{{end}}
 </footer>
