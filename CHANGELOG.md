@@ -4,6 +4,11 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 4.6.1 — 2026-12-27
+
+### Changed
+- The running version sits under the name at the top, aligned to its right end (open/base/ui 0.6.2).
+
 ## 4.6.0 — 2026-12-27
 
 ### Added
