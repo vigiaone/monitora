@@ -594,7 +594,7 @@ func dbKind(target string) string {
 func (s *server) pageAPIDocs(w http.ResponseWriter, r *http.Request) {
 	p := s.newPage(w, r)
 	T, base := p.T, strings.TrimRight(s.app.cfg.Get("MONITORA_BASE_URL"), "/")
-	o := apidocs.Options{App: "monitora", Kicker: "gutocarvalho.net · monitora", BaseURL: base, Lang: p.Lang, Lede: T["api_lede"], Rule: T["api_rule"],
+	o := apidocs.Options{App: "monitora", Kicker: "vigia · monitora", BaseURL: base, Lang: p.Lang, Lede: T["api_lede"], Rule: T["api_rule"],
 		Scopes: []apidocs.Def{{Name: "read", What: T["api_scope_read"]}, {Name: scopeAcks, What: T["api_scope_acks"]}, {Name: scopeRuns, What: T["api_scope_runs"]}},
 		Examples: []apidocs.Example{
 			{Title: T["api_ex_states"], Code: "TOKEN=vigia_…   # " + T["api_from_vault"] + "\nAPI=" + base + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" $API/states"},
