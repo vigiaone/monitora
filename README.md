@@ -118,8 +118,8 @@ A state machine per `host + check + subject` (OK → PENDING → ALERTING):
 
 ## Install
 
-> **Want the whole stack?** [instala](https://gitlab.gutocarvalho.net/open/vigia/instala) puts the central panel, the sign-in and the four main
-> modules on one machine with a few commands; this section installs monitora on its own.
+> **Want the whole stack?** [instala](https://gitlab.gutocarvalho.net/open/vigia/instala) puts the central panel, the sign-in and the modules you
+> choose on one machine with a few commands; this section installs monitora on its own.
 
 monitora is made and tested for containers: Docker Compose, described here, or
 [Kubernetes](#other-ways-to-run). Running the panel outside one is not recommended. The exception is
