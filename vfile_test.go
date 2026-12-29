@@ -80,7 +80,7 @@ MONITORA_KUMA_PUSH_URL=`+srvURL+`/push
 
 func yamlBody(srvURL, extra string) string {
 	return `settings: {label: test-watch, lang: pt, mastodon: {url: "` + srvURL + `", target: someone}}
-thresholds: {disk_pct: 100, disk_inode_pct: 100, mem_pct: 100, load_factor: 10000}
+thresholds: {disk_pct: 100, disk_inode_pct: 100, mem_pct: 100, load_factor: 10000, packages_security_days: 0, packages_lists_days: 0, reboot_days: 0}
 hosts:
   - {alias: local, label: runner}
 checks:

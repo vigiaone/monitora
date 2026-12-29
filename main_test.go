@@ -81,7 +81,7 @@ func runYAML(masto, url string) string {
   lang: pt
   label: test-watch
   mastodon: {url: "` + masto + `", target: someone}
-thresholds: {disk_pct: "100", disk_inode_pct: "100", mem_pct: "100", load_factor: "10000"}
+thresholds: {disk_pct: "100", disk_inode_pct: "100", mem_pct: "100", load_factor: "10000", packages_security_days: 0, packages_lists_days: 0, reboot_days: 0}
 hosts: [{alias: local, label: runner}]
 checks:
   - {name: web, type: http, hosts: [local], url: "` + url + `", status: 200}
