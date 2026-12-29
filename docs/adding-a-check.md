@@ -6,7 +6,7 @@ one after it costs more.
 | You want to watch | Way | Code? | Takes effect |
 |---|---|---|---|
 | a service, a port, a URL, a DNS answer or a certificate on some hosts | [1. declare a check](#1-declare-a-check-configuration-only) | no | the next run |
-| something new on **every** host (swap, NTP, a pending reboot...) | [2. a built-in check](#2-a-built-in-check-one-file) | one file + its test | the next deploy |
+| something new on **every** host (swap, NTP, temperature...) | [2. a built-in check](#2-a-built-in-check-one-file) | one file + its test | the next deploy |
 | something new on **some** hosts, configured per check (a process, a Docker container...) | [3. a new declared type](#3-a-new-declared-type) | a few places in `declared.go` | the next deploy |
 
 Whatever the way, a check only **measures**. Alerting on a change of state only, holds

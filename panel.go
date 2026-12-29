@@ -234,6 +234,7 @@ func limitBody(next http.Handler) http.Handler {
 
 type viewState struct {
 	Key, Host, Check, Subject, State string
+	Message                          string // what was measured last ("" = nothing yet)
 	Since                            string // "há 2 h" / "2 h ago"
 	Ack                              string // the mode in words ("" = none)
 	AckUntil                         string
@@ -299,7 +300,7 @@ func modeWords(rn string, t map[string]string) string {
 }
 
 func (s *server) viewOf(r state.Row, snap snapshot, t map[string]string) viewState {
-	v := viewState{Key: r.Key, Host: r.Label, Check: r.Check, Subject: r.Subject, State: r.State}
+	v := viewState{Key: r.Key, Host: r.Label, Check: r.Check, Subject: r.Subject, State: r.State, Message: snap.messages[r.Key]}
 	if r.State != state.OK {
 		v.Since = s.ago(r.Since, t)
 	}

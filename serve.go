@@ -472,6 +472,8 @@ func (s *server) fail(w http.ResponseWriter, what string, err error) {
 type snapshot struct {
 	rows []state.Row
 	acks map[string]state.Ack
+	// messages: what each key measured last, by key
+	messages map[string]string
 }
 
 func (s *server) read() (snapshot, error) {
@@ -488,6 +490,10 @@ func (s *server) read() (snapshot, error) {
 	if err != nil {
 		return snapshot{}, err
 	}
+	messages, err := st.Messages()
+	if err != nil {
+		return snapshot{}, err
+	}
 	now := s.now().Unix()
 	acks := map[string]state.Ack{}
 	for _, a := range all {
@@ -495,7 +501,7 @@ func (s *server) read() (snapshot, error) {
 			acks[a.Key] = a
 		}
 	}
-	return snapshot{rows, acks}, nil
+	return snapshot{rows, acks, messages}, nil
 }
 
 func unixTime(sec int64) *string {
@@ -516,13 +522,14 @@ type apiState struct {
 	Check      string  `json:"check"`
 	Subject    string  `json:"subject"`
 	State      string  `json:"state"`
+	Message    string  `json:"message"`
 	Since      *string `json:"since"`
 	LastNotify *string `json:"last_notify"`
 	Ack        *apiAck `json:"ack"`
 }
 
 func (snap snapshot) state(r state.Row) apiState {
-	v := apiState{Key: r.Key, Host: r.Label, Check: r.Check, Subject: r.Subject, State: r.State,
+	v := apiState{Key: r.Key, Host: r.Label, Check: r.Check, Subject: r.Subject, State: r.State, Message: snap.messages[r.Key],
 		LastNotify: unixTime(r.LastNotify)}
 	if r.State != state.OK {
 		v.Since = unixTime(r.Since)

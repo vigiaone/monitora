@@ -23,6 +23,14 @@ type Obs struct {
 	MinDur         int64
 }
 
+// Info is the message with its detail, as alerts, the report table and the panel show it.
+func (o Obs) Info() string {
+	if o.Detail == "" {
+		return o.Msg
+	}
+	return o.Msg + " — " + o.Detail
+}
+
 // Host is one inventory host while it is being checked.
 type Host struct {
 	inventory.Host

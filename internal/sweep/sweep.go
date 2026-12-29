@@ -116,12 +116,13 @@ func Apply(st *state.Store, hosts []*checks.Host, now func() int64, gcRuns int) 
 			if err := st.Put(key, h.Label, o.Check, o.Subject, out.Next, run); err != nil {
 				return res, err
 			}
+			if err := st.PutMessage(key, o.Info()); err != nil {
+				return res, err
+			}
 			ev := alert.Event{Label: h.Label, Check: o.Check, Subject: o.Subject, Msg: o.Msg}
 			switch out.Event {
 			case state.EvNew, state.EvRenotify:
-				if o.Detail != "" {
-					ev.Msg += " — " + o.Detail
-				}
+				ev.Msg = o.Info()
 				ev.Kind = alert.New
 				if out.Event == state.EvRenotify {
 					ev.Kind = alert.Renotify
@@ -166,11 +167,7 @@ func Rows(st *state.Store, hosts []*checks.Host, now int64) ([]Row, error) {
 	var rows []Row
 	for _, h := range hosts {
 		for _, o := range h.Obs {
-			info := o.Msg
-			if o.Detail != "" {
-				info += " — " + o.Detail
-			}
-			r := Row{Host: h.Label, Check: o.Check, Subject: o.Subject, Bad: o.Bad, Info: info}
+			r := Row{Host: h.Label, Check: o.Check, Subject: o.Subject, Bad: o.Bad, Info: o.Info()}
 			a, err := st.ActiveAck(state.Key(h.Label, o.Check, o.Subject), now)
 			if err != nil {
 				return nil, err

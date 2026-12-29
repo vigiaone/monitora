@@ -63,7 +63,7 @@
 <table>
   <thead><tr><th>{{$p.T.col_host}}</th><th>{{$p.T.col_check}}</th><th>{{$p.T.col_subject}}</th><th>{{$p.T.col_state}}</th><th>{{$p.T.col_since}}</th><th>{{$p.T.col_ack}}</th></tr></thead>
   <tbody>{{range .Rows}}<tr>
-    <td><a href="/states?host={{.Host}}">{{.Host}}</a></td><td>{{.Check}}</td><td class="mono">{{.Subject}}</td>
+    <td><a href="/states?host={{.Host}}">{{.Host}}</a></td><td>{{.Check}}</td><td><span class="mono">{{.Subject}}</span>{{with .Message}}<div class="dim">{{.}}</div>{{end}}</td>
     <td><span class="pill {{stateClass .State}}">{{index $p.T (printf "state_%s" .State)}}</span></td>
     <td>{{.Since}}</td>
     <td>{{template "ackcell" (dict "P" $p "S" .)}}</td>

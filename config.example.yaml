@@ -43,6 +43,9 @@ thresholds:           # the base for every host
   reach_min_duration: 0
   renotify: 21600
   files_pct: 80        # open files, % of the kernel limit (0 = off); registered by the files check
+  packages_security_days: 3   # days a security fix may wait (0 = off)
+  packages_lists_days: 7      # age of the package lists (0 = off)
+  reboot_days: 7              # days a restart may be pending (0 = off)
 
 profiles:             # per-host overrides, thresholds only
   lxc-host-load:

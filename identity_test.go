@@ -230,7 +230,7 @@ func TestProductionIdentity(t *testing.T) {
 		}
 		rows.Close()
 		sort.Strings(names)
-		if fmt.Sprint(names) != "[goweb-report-1 vigia-1]" {
+		if fmt.Sprint(names) != "[goweb-report-1 monitora-2 vigia-1]" {
 			t.Fatalf("migrations %v", names)
 		}
 	}

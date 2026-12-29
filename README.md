@@ -84,6 +84,8 @@ Built in, on every host:
 | `mem`   | usage ≥ `mem_pct` (90%) **for** `mem_min_duration` (15 min) | (MemTotal − MemAvailable) / MemTotal |
 | `load`  | `load15` > `nproc` × `load_factor` | the 15-min average is "sustained" already |
 | `files` | open file handles ≥ `files_pct` (80%) of the kernel's limit | `/proc/sys/fs/file-nr`; containers are skipped (they see their host's counter); `files_pct: 0` turns it off |
+| `packages` | a security fix waiting for `packages_security_days` (3) days, or package lists older than `packages_lists_days` (7) | Debian and Ubuntu, from the lists the host already has: nothing is fetched or installed. `upgrades` counts everything waiting and never alerts |
+| `reboot` | a restart pending for `reboot_days` (7) days | `/run/reboot-required`, or a newer kernel in `/boot` than the running one; containers are skipped |
 
 Declared in `monitora.yaml` (see [Declared checks](#declared-checks)): systemd units,
 listening ports, HTTP endpoints, validating resolvers (dig) and certificate expiry.
@@ -92,7 +94,7 @@ The panel's overview has the same in a box, "what monitora watches", built from 
 themselves with the limits in use. Left to Uptime Kuma, with no plan to bring them here: the
 outside view (HTTP, TCP and ping from another network), the public status page, push monitors
 of jobs (and of monitora's own runs), the availability history and the SLA. Not measured yet:
-swap, temperature, disk SMART, conntrack, clock (NTP) and a pending reboot.
+swap, temperature, disk SMART, conntrack and clock (NTP).
 
 ### Adding a check
 
@@ -379,6 +381,9 @@ expansion is refused) and wins over the environment.
 | `thresholds.load_factor` | `1.0` | factor over `nproc` |
 | `thresholds.reach_min_duration` | `0` | hold before a host down alerts (s) |
 | `thresholds.files_pct` | `80` | open files threshold, % of the kernel's limit (`0` = off) |
+| `thresholds.packages_security_days` | `3` | days a security fix may wait before it alerts (`0` = off) |
+| `thresholds.packages_lists_days` | `7` | age of the package lists, in days, that alerts (`0` = off) |
+| `thresholds.reboot_days` | `7` | days a restart may be pending before it alerts (`0` = off) |
 | `thresholds.renotify` | `21600` | reminder interval (s) |
 | `panel.base_url` | — | the panel's public URL; absent = no panel and no writes |
 | `panel.tokens_file` | `DIR/tokens.json` | the API's tokens |
@@ -650,7 +655,7 @@ The `hosts:` of `monitora.yaml`: `alias`, optional `label` and `profile`.
 
 `profile` names an entry of `profiles:`, which overrides thresholds for that host, and only
 them: `disk_pct disk_inode_pct mem_pct mem_min_duration load_factor reach_min_duration renotify`,
-plus the ones checks register (`files_pct`).
+plus the ones checks register (`files_pct`, `packages_*_days`, `reboot_days`).
 
 ```yaml
 profiles:

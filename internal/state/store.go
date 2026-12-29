@@ -179,6 +179,9 @@ func (s *Store) GC(run int64, keep int) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if _, err := s.DB.Exec(`DELETE FROM measured WHERE key NOT IN (SELECT key FROM state)`); err != nil {
+		return 0, err
+	}
 	return r.RowsAffected()
 }
 

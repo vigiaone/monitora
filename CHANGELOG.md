@@ -4,6 +4,17 @@ All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Ver
 [SemVer](https://semver.org/).
 
 
+## 4.7.0 — 2026-12-29
+
+### Added
+- `packages`: the Debian and Ubuntu packages waiting on each host, from the lists it already has. It alerts when
+  a security fix waits for 3 days (`thresholds.packages_security_days`) or the lists are over 7 days old
+  (`thresholds.packages_lists_days`); the count of everything waiting never alerts.
+- `reboot`: a restart pending for 7 days (`thresholds.reboot_days`), because the system asks for it or a newer
+  kernel is installed. `0` turns each of the three off.
+- What each check measured last, in words: `message` in the API's states and problems, and under the subject in
+  the panel. It is kept in a new table, `measured`, made by the first run.
+
 ## 4.6.2 — 2026-12-27
 
 ### Changed

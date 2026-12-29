@@ -54,6 +54,9 @@ func apiWorld(t *testing.T) (*httptest.Server, *server, string) {
 	if err := st.PutAck(state.Ack{Key: state.Key("db", "load", "load15"), Renotify: "mute", Label: "db", Check: "load", Subject: "load15", Created: "2026-12-16 01:00"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.PutMessage(state.Key("web", "disk", "/"), "93% used <b>"); err != nil {
+		t.Fatal(err)
+	}
 	// an expired ack: left out, and never deleted by a read
 	if err := st.PutAck(state.Ack{Key: state.Key("web", "mem", "ram"), Renotify: "3600", Until: now - 10, Label: "web", Check: "mem", Subject: "ram", Created: "x"}); err != nil {
 		t.Fatal(err)
@@ -153,6 +156,9 @@ func TestAPIReads(t *testing.T) {
 
 	if _, v = apiGet(t, ts.URL+"/api/v1/states?host=web&limit=1", tok); v["total"] != 2.0 || len(v["states"].([]any)) != 1 {
 		t.Fatalf("states filtered: %v", v)
+	}
+	if first := v["states"].([]any)[0].(map[string]any); first["message"] != "93% used <b>" {
+		t.Fatalf("message: %v", first)
 	}
 	if _, v = apiGet(t, ts.URL+"/api/v1/states?state=OK", tok); v["total"] != 1.0 ||
 		v["states"].([]any)[0].(map[string]any)["since"] != nil {

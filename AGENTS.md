@@ -56,8 +56,8 @@ monitora run --dry-run --dir COPY  # full run without sending (it does update CO
 | `internal/vfile` | `monitora.yaml` (decisions 0005, 0010): keys → the variable names monitora uses inside, `panel:`, validation, the last good copy, `Channels` (rule 13); `report.go`: `settings.vigia_central` and `settings.instance` (`ReportSettings`, through `settingVars`) |
 | `internal/inventory` | the `Host` type (monitora.yaml's hosts) and `ShortHostname` |
 | `internal/remote` | ssh_config subset, the SSH pool (one connection per alias, known_hosts enforced), targets, the PVE guard |
-| `internal/checks` | the `Check` interface, the registry (`registry.go`, decision 0011: each built-in registers itself from its file's `init`), built-ins (reach, disk+inode, mem, load in `checks.go`; files in `files.go`), declared checks (`Spec`, monitora.yaml's `checks:`) |
-| `internal/state` | the state machine (`Step`), the bash-compatible `Key`, the store (PostgreSQL or SQLite, decision 0004), acks, imports, GC; `report.go`: the report queue's table, appended to `schema` and `pgMigrations` |
+| `internal/checks` | the `Check` interface, the registry (`registry.go`, decision 0011: each built-in registers itself from its file's `init`), built-ins (reach, disk+inode, mem, load in `checks.go`; files in `files.go`, packages in `packages.go`, reboot in `reboot.go`), declared checks (`Spec`, monitora.yaml's `checks:`) |
+| `internal/state` | the state machine (`Step`), the bash-compatible `Key`, the store (PostgreSQL or SQLite, decision 0004), acks, imports, GC; `report.go`: the report queue's table, appended to `schema` and `pgMigrations`; `measured.go`: each key's last message, for the panel and the API only |
 | `storedown.go` | alerts about monitora itself (state database down, `monitora.yaml` refused), deduplicated by marker files in DIR |
 | `internal/testdb` | each test's database: SQLite, or PostgreSQL with `GOWEB_TEST_BACKEND=postgres` |
 | `internal/sweep` | parallel collection in inventory order, `Apply` (state machine over observations), the report table |
