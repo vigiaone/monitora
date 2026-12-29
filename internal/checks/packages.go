@@ -48,11 +48,11 @@ func init() {
 			{Var: "PACKAGES_LISTS_DAYS", Key: "packages_lists_days", Default: "7", Kind: config.Count},
 		},
 		Texts: map[string][2]string{
-			"packages.upgrades":     {"%d packages to update, %d of them security", "%d pacotes para atualizar, %d deles de segurança"},
+			"packages.upgrades":     {"%d to update, %d security", "%d para atualizar, %d de segurança"},
 			"packages.security.ok":  {"no security fix waiting", "nenhuma correção de segurança à espera"},
-			"packages.security.bad": {"%d security fixes waiting", "%d correções de segurança à espera"},
-			"packages.lists.ok":     {"package lists %d days old", "listas de pacotes com %d dias"},
-			"packages.lists.bad":    {"package lists %d days old (limit %d): updates may be missing", "listas de pacotes com %d dias (limite %d): pode faltar atualização"},
+			"packages.security.bad": {"security fixes waiting: %d", "correções de segurança à espera: %d"},
+			"packages.lists.ok":     {"age of the package lists, in days: %d", "idade das listas de pacotes, em dias: %d"},
+			"packages.lists.bad":    {"age of the package lists, in days: %d (limit %d); updates may be missing", "idade das listas de pacotes, em dias: %d (limite %d); pode faltar atualização"},
 			"warn.packages":         {"warn: apt-get -s failed on %s", "aviso: apt-get -s falhou em %s"},
 		},
 	})

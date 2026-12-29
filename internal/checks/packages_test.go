@@ -56,7 +56,7 @@ func TestPackages(t *testing.T) {
 	}
 	m := by(run(aptOut, 0, "3", "7"))
 	if len(m) != 3 || m["lists"].Bad || m["upgrades"].Bad ||
-		m["upgrades"].Msg != "3 pacotes para atualizar, 1 deles de segurança" ||
+		m["upgrades"].Msg != "3 para atualizar, 1 de segurança" ||
 		!m["security"].Bad || m["security"].MinDur != 3*day || m["security"].Detail != "openssl" {
 		t.Fatalf("waiting: %+v", m)
 	}
