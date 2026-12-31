@@ -3,6 +3,15 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 4.8.1 — 2026-12-30
+
+### Changed
+- The menu is in two lines, as in the central panel: API, release notes, account and language at the top; the sections
+  on a line of their own below, which stays in sight while the page scrolls. "Report a problem" is at its end.
+
+### Fixed
+- With a long account name the menu's buttons broke their words into two lines.
+
 ## 4.8.0 — 2026-12-30
 
 ### Added

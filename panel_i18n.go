@@ -5,6 +5,7 @@ package main
 var panelT = map[string]map[string]string{
 	"pt": {
 		"title":          "monitora",
+		"nav_sections":   "Seções",
 		"nav_overview":   "visão geral",
 		"nav_hosts":      "hosts",
 		"nav_states":     "estados",
@@ -174,6 +175,7 @@ var panelT = map[string]map[string]string{
 	},
 	"en": {
 		"title":          "monitora",
+		"nav_sections":   "Sections",
 		"nav_overview":   "overview",
 		"nav_hosts":      "hosts",
 		"nav_states":     "states",

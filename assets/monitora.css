@@ -22,4 +22,4 @@ td small,td .mono{overflow-wrap:anywhere}
 .card:not(.table){padding:18px 22px}
 .card:not(.table)>p:last-child{margin-bottom:0}
 /* six sections: on a phone the header's pills wrap instead of running off the screen */
-@media (max-width:720px){.top{flex-wrap:wrap;gap:10px}.toplinks{flex-wrap:wrap;row-gap:8px}.toplinks .toggle{white-space:nowrap}}
+@media (max-width:720px){.top{flex-wrap:wrap;gap:10px}}
