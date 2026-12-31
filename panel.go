@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/feedback"
 	"gitlab.gutocarvalho.net/open/base/goweb/release"
 
 	"gitlab.gutocarvalho.net/open/vigia/monitora/internal/checks"
@@ -81,7 +82,8 @@ func parseTemplates() *template.Template {
 // page is what every template gets.
 type page struct {
 	Lang, Family, Version, Path string
-	Release                     release.View // the version, the notice of a new one, where it runs
+	Release                     release.View  // the version, the notice of a new one, where it runs
+	Feedback                    feedback.View // the links to report a problem or ask for a feature
 	T                           map[string]string
 	User                        *auth.User
 	Editor                      bool
@@ -116,7 +118,8 @@ func (s *server) language(w http.ResponseWriter, r *http.Request) string {
 func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	lang := s.language(w, r)
 	p := page{Lang: lang, Family: "gcn", Version: version, Release: s.latest.View("monitora", version, lang, false), Path: r.URL.Path, T: panelT[lang],
-		Next: r.URL.Path, Durations: ackDurations}
+		Feedback: s.app.cfg.Feedback.View("monitora", version, lang),
+		Next:     r.URL.Path, Durations: ackDurations}
 	if r.URL.RawQuery != "" {
 		q := r.URL.Query()
 		q.Del("msg")

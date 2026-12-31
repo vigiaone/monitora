@@ -1,6 +1,7 @@
 /* monitora: the panel's own rules, on the tokens of style.css (open/base/ui). */
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
-.card.table{padding:0;overflow-x:auto}
+/* relative: the hidden labels (.sr) of a wide table are clipped with it, or they widen the page on a phone */
+.card.table{position:relative;padding:0;overflow-x:auto}
 .card.table table{min-width:640px}
 form.inline{display:inline;margin:0}
 .linkish{background:none;border:0;padding:0;color:var(--text-dim);font:inherit;text-decoration:underline;cursor:pointer;font-weight:400}

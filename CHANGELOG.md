@@ -3,6 +3,15 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 4.8.0 — 2026-12-30
+
+### Added
+- "Report a problem" in the header, and a block above the footer to report a problem or ask for a feature on
+  [Relata](https://relata.gutocarvalho.net), where an e-mail address is enough. They are links with the app's name and
+  version; `panel.feedback.show: false` takes them off.
+
+### Fixed
+- On a phone the whole page slid sideways: the hidden labels of a wide table stuck out of it.
 
 ## 4.7.0 — 2026-12-29
 

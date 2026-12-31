@@ -127,3 +127,8 @@ acks:                 # permanent, read-only (ack/unack and the API cannot chang
 #   # false turns it off. Changes on restart.
 #   updates:
 #     check: true
+#   # "Report a problem" in the header and the block above the footer: links to Relata, with the app's name
+#   # and version. Nothing is sent until somebody clicks. Changes on restart.
+#   feedback:
+#     show: true
+#     url: https://relata.gutocarvalho.net   # or a Relata of your own

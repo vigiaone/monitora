@@ -202,6 +202,32 @@ func TestPanelPages(t *testing.T) {
 	}
 }
 
+// TestPanelFeedback: the links to Relata are on every page, with the version and the language, and
+// panel.feedback turns them off or points them at another Relata.
+func TestPanelFeedback(t *testing.T) {
+	w := newPanelWorld(t, "viewer")
+	for _, p := range []string{"/", "/release-notes", "/nope"} {
+		_, body := w.get(t, w.user, p+"?lang=pt")
+		for _, what := range []string{"new", "feature"} {
+			if !strings.Contains(body, `href="https://relata.gutocarvalho.net/`+what+`/monitora?lang=pt&amp;v=`+version+`" target="_blank" rel="noopener noreferrer"`) {
+				t.Errorf("%s has no link to %s", p, what)
+			}
+		}
+	}
+	load := func(y string) {
+		cfg, _ := testConf(t, w.dir, apiYAML+"panel:\n  base_url: "+w.ts.URL+"\n  sign_in: {providers_file: auth.yaml}\n"+y)
+		w.s.app.cfg.Feedback = cfg.Feedback
+	}
+	load("  feedback: {show: false}\n")
+	if _, body := w.get(t, w.user, "/"); strings.Contains(body, "relata.gutocarvalho.net") || strings.Contains(body, `class="report"`) {
+		t.Error("turned off, and still there")
+	}
+	load("  feedback: {url: \"https://relata.example.org\"}\n")
+	if _, body := w.get(t, w.user, "/"); !strings.Contains(body, `href="https://relata.example.org/new/monitora?`) || strings.Contains(body, "relata.gutocarvalho.net") {
+		t.Error("another Relata is not used")
+	}
+}
+
 // TestPanelEditorActs: an editor acks a stored key (who is kept), removes it, cannot touch the
 // file's ack or a key that does not exist, and asks for a run once.
 func TestPanelEditorActs(t *testing.T) {

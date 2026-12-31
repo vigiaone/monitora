@@ -133,6 +133,10 @@ type Panel struct {
 	Updates *struct {
 		Check *string `yaml:"check,omitempty"` // MONITORA_UPDATES_CHECK: the panel's daily lookup of new versions (goweb release)
 	} `yaml:"updates,omitempty"`
+	Feedback *struct {
+		Show *string `yaml:"show,omitempty"` // MONITORA_FEEDBACK_SHOW: the links to report a problem or ask for a feature (goweb feedback)
+		URL  *string `yaml:"url,omitempty"`  // MONITORA_FEEDBACK_URL: another Relata
+	} `yaml:"feedback,omitempty"`
 }
 
 func (p Panel) vars(set func(k string, v *string)) {
@@ -148,6 +152,10 @@ func (p Panel) vars(set func(k string, v *string)) {
 	}
 	if u := p.Updates; u != nil {
 		set("MONITORA_UPDATES_CHECK", u.Check)
+	}
+	if f := p.Feedback; f != nil {
+		set("MONITORA_FEEDBACK_SHOW", f.Show)
+		set("MONITORA_FEEDBACK_URL", f.URL)
 	}
 }
 

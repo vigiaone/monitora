@@ -126,6 +126,7 @@ func TestLoadRejects(t *testing.T) {
 	for _, vars := range []map[string]string{
 		{"DISK_PCT": "lots"}, {"MONITORA_LANG": "fr"}, {"QUIET_START": "25:00"}, {"MONITORA_PARALLEL": "0"},
 		{"MONITORA_BASE_URL": "https://m.example"},
+		{"MONITORA_FEEDBACK_SHOW": "no"}, {"MONITORA_FEEDBACK_URL": "http://relata.example.org"},
 	} {
 		if _, err := LoadWith(t.TempDir(), nil, &Overlay{Vars: vars}); err == nil {
 			t.Errorf("accepted %v", vars)

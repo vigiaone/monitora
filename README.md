@@ -896,6 +896,10 @@ up the latest one in the public repository and registry and tells the administra
 when there is a new version. Nothing about the installation is sent; `panel.updates.check: false` in
 `monitora.yaml` turns it off.
 
+Every page links to [Relata](https://relata.gutocarvalho.net), where anybody with an e-mail address can report a
+problem or ask for a feature. The links carry the app's name, its version and the page's language, and nothing is
+sent until somebody clicks; `panel.feedback.show: false` takes them off.
+
 ## Metrics and logs
 
 With `panel.metrics.listen` set in `monitora.yaml` (`127.0.0.1:9090`; in a container `":9090"`), the panel answers `GET /metrics` on that port, in the Prometheus text

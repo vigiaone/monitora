@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/base/goweb/feedback"
 	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 )
 
@@ -101,6 +102,8 @@ var Moved = []struct{ Var, Key string }{
 	{"MONITORA_SESSIONS_FILE", "panel.sign_in.sessions_file"}, {"MONITORA_TOKENS", "panel.tokens_file"},
 	{"MONITORA_TRUSTED_PROXIES", "panel.trusted_proxies"}, {"MONITORA_METRICS_LISTEN", "panel.metrics.listen"},
 	{"MONITORA_UPDATES_CHECK", "panel.updates.check"},
+	{"MONITORA_FEEDBACK_SHOW", "panel.feedback.show"},
+	{"MONITORA_FEEDBACK_URL", "panel.feedback.url"},
 	// gone, not moved: their place is named instead of a key
 	{"WATCH_HOSTS", "hosts in monitora.yaml"}, {"MONITORA_CHECKS", "checks in monitora.yaml"},
 	{"MONITORA_SESSION_TTL", "auth.session_ttl in the providers file"},
@@ -185,11 +188,12 @@ type Config struct {
 	// CentralURL, CentralTokenEnv and Instance, in report.go.
 	Reporting // remove this line with report.go
 
-	Listen   string         // MONITORA_LISTEN: serve's address (default :8080)
-	Tokens   string         // panel.tokens_file or <dir>/tokens.json: the API's tokens
-	Updates  bool           // panel.updates.check: the panel looks up new versions once a day (default true)
-	Metrics  metrics.Config // panel.metrics: serve's /metrics listener; off when empty
-	LateMins int            // settings.late_minutes: serve's health degrades when the last run is older (default 45)
+	Listen   string          // MONITORA_LISTEN: serve's address (default :8080)
+	Tokens   string          // panel.tokens_file or <dir>/tokens.json: the API's tokens
+	Updates  bool            // panel.updates.check: the panel looks up new versions once a day (default true)
+	Feedback feedback.Config // panel.feedback: the links to report a problem or ask for a feature (goweb feedback)
+	Metrics  metrics.Config  // panel.metrics: serve's /metrics listener; off when empty
+	LateMins int             // settings.late_minutes: serve's health degrades when the last run is older (default 45)
 
 	yamlProfiles map[string]map[string]string // from monitora.yaml
 }
@@ -331,6 +335,7 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 		Listen:         get("MONITORA_LISTEN", ":8080"),
 		Metrics:        metrics.Config{Listen: get("MONITORA_METRICS_LISTEN", "")},
 		Updates:        get("MONITORA_UPDATES_CHECK", "true") != "false",
+		Feedback:       feedback.Config{URL: get("MONITORA_FEEDBACK_URL", "")},
 		Tokens:         get("MONITORA_TOKENS", filepath.Join(dir, "tokens.json")),
 	}
 	intVar := func(k, def string, min int) int {
@@ -355,6 +360,16 @@ func load(dir string, environ []string, ov *Overlay, lenient bool) (*Config, err
 	}
 	if v := get("MONITORA_UPDATES_CHECK", "true"); v != "true" && v != "false" {
 		errs = append(errs, "panel.updates.check must be true or false")
+	}
+	switch v := get("MONITORA_FEEDBACK_SHOW", "true"); v {
+	case "true", "false":
+		show := v == "true"
+		c.Feedback.Show = &show
+	default:
+		errs = append(errs, "panel.feedback.show must be true or false")
+	}
+	if err := c.Feedback.Check(); err != nil {
+		errs = append(errs, "panel."+err.Error())
 	}
 	if err := c.Metrics.Check(); err != nil {
 		errs = append(errs, "panel."+err.Error())
