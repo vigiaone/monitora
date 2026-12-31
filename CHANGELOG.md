@@ -3,6 +3,12 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 4.9.3 — 2026-12-31
+
+### Changed
+- "Report a problem" is quieter: a line of text with two links above the footer, no longer a box, and a plain button at
+  the top. ui 0.9.0.
+
 ## 4.9.2 — 2026-12-30
 
 ### Added
