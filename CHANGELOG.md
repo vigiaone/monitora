@@ -3,6 +3,13 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 4.9.0 — 2026-12-30
+
+### Added
+- monitora's SSH key can be limited to the commands monitora sends: `monitora commands` lists them for each host, with
+  their SHA-256, and `deploy/monitora-gate`, on the host, refuses any other (README, "The hosts"). It has a mode that only
+  writes down what it would refuse, to begin with.
+
 ## 4.8.1 — 2026-12-30
 
 ### Changed

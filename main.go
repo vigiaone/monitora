@@ -47,6 +47,8 @@ const usage = `usage: monitora <command> [--dir DIR] [options]
   import-sqlite <file>             copy a SQLite state.db into the empty PostgreSQL database of $MONITORA_DB
                                    (takes the run lock: no run starts while it copies)
   config                           validate the configuration (monitora.yaml and worker.env) and the ssh config
+  commands                         every command a run sends to each SSH alias, with its SHA-256 (connects nowhere;
+                                   for deploy/monitora-gate, which lets the key run only those)
   serve [--healthcheck]            the API on $MONITORA_LISTEN (default :8080); with panel.base_url also the panel
   run --if-requested               a run only if the panel or the API asked for one (for a minute timer)
   token add <name> [--days N] [--scope acks:write] [--scope runs:write] | list | revoke <id>
@@ -164,6 +166,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return app.importSQLite(fs.Args())
 	case "config":
 		return app.checkConfig()
+	case "commands":
+		return app.commands()
 	case "serve":
 		return app.serve(*healthcheck)
 	case "user": // the panel's local accounts: the providers file's local provider

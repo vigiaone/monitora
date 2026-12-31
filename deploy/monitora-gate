@@ -1,0 +1,30 @@
+#!/bin/sh
+# monitora-gate: lets monitora's SSH key run only the commands monitora sends to this host.
+#
+# In authorized_keys, before the key:
+#   command="/usr/local/sbin/monitora-gate enforce",no-pty,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA...
+#
+#   monitora-gate log|enforce [list]
+#     log      runs everything, and writes to the journal what enforce would refuse
+#     enforce  refuses what is not in the list (exit 126)
+#
+# The list (/etc/monitora-gate.allow, root's) has the SHA-256 of each whole command, one a line, from
+# `monitora commands`. What runs inside a guest is part of the command, so it is checked too.
+set -u
+mode=${1:-enforce}
+list=${2:-/etc/monitora-gate.allow}
+cmd=${SSH_ORIGINAL_COMMAND-}
+sum=$(printf '%s' "$cmd" | sha256sum | cut -d' ' -f1)
+
+if [ -z "$cmd" ] || [ "${#sum}" -ne 64 ] || ! grep -qxF -- "$sum" "$list" 2>/dev/null; then
+  # one line, no control characters: the command is whatever the other side sent
+  shown=$(printf '%s' "$cmd" | tr -c '[:print:]' ' ' | cut -c1-200)
+  if [ "$mode" != log ]; then
+    logger -t monitora-gate -p auth.warning -- "refused $sum from ${SSH_CONNECTION%% *}: $shown" 2>/dev/null
+    echo "monitora-gate: not in the list" >&2
+    exit 126
+  fi
+  logger -t monitora-gate -p auth.notice -- "would refuse $sum from ${SSH_CONNECTION%% *}: $shown" 2>/dev/null
+  [ -n "$cmd" ] || exit 126
+fi
+exec "${SHELL:-/bin/sh}" -c "$cmd"

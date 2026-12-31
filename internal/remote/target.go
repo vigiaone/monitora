@@ -52,6 +52,10 @@ type Runner struct {
 	Settings Settings
 	Log      func(format string, a ...any)
 
+	// Record, when set, receives what would be sent to each SSH alias, and nothing is sent: every
+	// command "succeeds" with no output.
+	Record func(alias, cmd string)
+
 	mu    sync.Mutex
 	nodes map[string]*sync.Mutex
 	stuck map[string]bool
@@ -154,6 +158,10 @@ type sshTarget struct {
 func (sshTarget) Kind() string { return "ssh" }
 
 func (t sshTarget) Run(ctx context.Context, cmd string) Result {
+	if t.r.Record != nil {
+		t.r.Record(t.alias, cmd)
+		return Result{}
+	}
 	out, rc, err := t.r.Pool.Run(ctx, t.alias, cmd, t.r.Settings.RunTimeout)
 	return Result{Out: string(out), RC: rc, Err: err}
 }
@@ -222,6 +230,10 @@ func (r *Runner) pveRun(ctx context.Context, node, conf, inner string) Result {
 
 // pveExec runs the guarded command on the node and marks the node stuck when needed.
 func (r *Runner) pveExec(ctx context.Context, node, full string) Result {
+	if r.Record != nil {
+		r.Record(node, full)
+		return Result{}
+	}
 	out, rc, err := r.Pool.Run(ctx, node, full, r.Settings.RunTimeout)
 	// 75 = the remote guard; 124/137 = a local timeout (ssh or probe stuck)
 	if rc == RCStuck || rc == RCTimeout || rc == 137 {

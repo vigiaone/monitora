@@ -268,6 +268,24 @@ EOF
 ssh web-1 true            # answers "yes" once: the key goes to ~/.ssh/known_hosts
 ```
 
+**Let the key run only what monitora sends.** The checks need a shell, and in Proxmox root's; whoever took the key would
+have the same. [`deploy/monitora-gate`](deploy/monitora-gate) compares each command, whole, with a list, and refuses the
+rest. `monitora commands` writes the list, one line per command: the ssh alias, the SHA-256 and how it begins. What runs
+inside a Proxmox guest is part of the node's command, so it is checked too.
+
+```sh
+monitora commands | awk -F '\t' '$1 == "web-1" {print $2}' | ssh web-1 'sudo tee /etc/monitora-gate.allow >/dev/null'
+scp deploy/monitora-gate web-1:/tmp/ && ssh web-1 'sudo install -o root -m 755 /tmp/monitora-gate /usr/local/sbin/'
+# in ~/.ssh/authorized_keys of web-1, before the key:
+#   from="192.0.2.10",command="/usr/local/sbin/monitora-gate log",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding
+```
+
+Use another key for that first step: the new entry is monitora's alone. `log` runs everything and writes to the journal
+(`journalctl -t monitora-gate`) what would be refused; after a day with nothing there, change it to `enforce`. A jump host
+keeps its forwarding, limited with `permitopen="host:port"`. **A new version, or a change in `checks:`, `hosts:` or
+`timeouts`, may change the commands**: send the lists again before, or `reach` alerts. An account that can edit its
+own `authorized_keys` is not held by this; what holds the key is that it cannot run the edit.
+
 Then list the hosts and checks in `monitora.yaml` (the aliases are your `~/.ssh/config` hosts; see
 [Configuration file](#configuration-file-monitorayaml)). The same file is mounted read-only into
 `serve`, which shows it in the panel.
@@ -569,6 +587,7 @@ monitora acks                 # list the acks
 monitora import               # import the bash version's state/ and acks/
 monitora import-sqlite <file> # copy a SQLite state.db into the empty PostgreSQL of $MONITORA_DB
 monitora config               # validate monitora.yaml, worker.env and the ssh config (prints no secret)
+monitora commands             # what a run sends to each ssh alias, with its SHA-256 (see The hosts)
 monitora serve                # the API (and, with panel.base_url, the panel)
 monitora token add|list|revoke   # the API's tokens
 monitora user add|list|...       # the panel's local accounts
