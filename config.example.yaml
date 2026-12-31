@@ -132,3 +132,4 @@ acks:                 # permanent, read-only (ack/unack and the API cannot chang
 #   feedback:
 #     show: true
 #     url: https://relata.gutocarvalho.net   # or a Relata of your own
+#     help: https://help.example.org        # adds a line on where problems with a person's account go

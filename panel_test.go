@@ -218,9 +218,15 @@ func TestPanelFeedback(t *testing.T) {
 		cfg, _ := testConf(t, w.dir, apiYAML+"panel:\n  base_url: "+w.ts.URL+"\n  sign_in: {providers_file: auth.yaml}\n"+y)
 		w.s.app.cfg.Feedback = cfg.Feedback
 	}
+	if _, body := w.get(t, w.ts.Client(), "/login?lang=pt"); strings.Count(body, "report-top") != 1 || strings.Count(body, `<section class="report"`) != 1 || !strings.Contains(body, `/new/monitora?lang=pt`) {
+		t.Error("the sign-in page does not say where to report")
+	}
 	load("  feedback: {show: false}\n")
 	if _, body := w.get(t, w.user, "/"); strings.Contains(body, "relata.gutocarvalho.net") || strings.Contains(body, `class="report"`) {
 		t.Error("turned off, and still there")
+	}
+	if _, body := w.get(t, w.ts.Client(), "/login"); strings.Contains(body, "report-top") {
+		t.Error("turned off, and still on the sign-in page")
 	}
 	load("  feedback: {url: \"https://relata.example.org\"}\n")
 	if _, body := w.get(t, w.user, "/"); !strings.Contains(body, `href="https://relata.example.org/new/monitora?`) || strings.Contains(body, "relata.gutocarvalho.net") {

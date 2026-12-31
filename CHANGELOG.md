@@ -3,6 +3,16 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 4.9.2 — 2026-12-30
+
+### Added
+- The sign-in page says where to report a problem too, for whoever cannot get in. `panel.feedback` rules it, as on the
+  other pages.
+- `panel.feedback.help` adds a line for problems with a person's account, with the address of your help desk.
+
+### Changed
+- goweb 0.56.0.
+
 ## 4.9.1 — 2026-12-30
 
 ### Security

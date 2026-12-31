@@ -23,6 +23,7 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth/authdb"
+	"gitlab.gutocarvalho.net/open/base/goweb/feedback"
 	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 	"gitlab.gutocarvalho.net/open/base/goweb/release"
@@ -199,7 +200,9 @@ func (a *app) authConfig() (auth.Config, error) {
 	if err := checkProvidersEnv(a.cfg.Get(envPrefix + "_AUTH_CONFIG")); err != nil {
 		return auth.Config{}, err
 	}
-	return auth.FromEnv(envPrefix, a.cfg.Get, a.cfg.Dir)
+	c, err := auth.FromEnv(envPrefix, a.cfg.Get, a.cfg.Dir)
+	c.Feedback = func(lang string) feedback.View { return a.cfg.Feedback.View("monitora", version, lang) } // the sign-in pages too
+	return c, err
 }
 
 // checkProvidersEnv refuses a providers file whose client_id_env or client_secret_env names a
