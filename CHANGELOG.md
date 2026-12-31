@@ -3,6 +3,12 @@
 All notable changes to monitora (formerly vigia; the `watch` fleet watcher). Versions follow
 [SemVer](https://semver.org/).
 
+## 4.9.1 — 2026-12-30
+
+### Security
+- The example of `deploy/monitora-gate` left the SSH tunnels open, and a tunnel does not go through the gate. It now uses
+  `restrict`, and the README says what a jump host needs. Who copied the example of 4.9.0: add `restrict` to that line.
+
 ## 4.9.0 — 2026-12-30
 
 ### Added

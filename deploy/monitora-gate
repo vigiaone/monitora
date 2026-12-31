@@ -2,7 +2,9 @@
 # monitora-gate: lets monitora's SSH key run only the commands monitora sends to this host.
 #
 # In authorized_keys, before the key:
-#   command="/usr/local/sbin/monitora-gate enforce",no-pty,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA...
+#   restrict,from="192.0.2.10",command="/usr/local/sbin/monitora-gate enforce" ssh-ed25519 AAAA...
+#
+# restrict also closes the tunnels, which do not go through this script. A jump host needs one back: README, "The hosts".
 #
 #   monitora-gate log|enforce [list]
 #     log      runs everything, and writes to the journal what enforce would refuse

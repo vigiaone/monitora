@@ -277,12 +277,23 @@ inside a Proxmox guest is part of the node's command, so it is checked too.
 monitora commands | awk -F '\t' '$1 == "web-1" {print $2}' | ssh web-1 'sudo tee /etc/monitora-gate.allow >/dev/null'
 scp deploy/monitora-gate web-1:/tmp/ && ssh web-1 'sudo install -o root -m 755 /tmp/monitora-gate /usr/local/sbin/'
 # in ~/.ssh/authorized_keys of web-1, before the key:
-#   from="192.0.2.10",command="/usr/local/sbin/monitora-gate log",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding
+#   restrict,from="192.0.2.10",command="/usr/local/sbin/monitora-gate log"
 ```
 
 Use another key for that first step: the new entry is monitora's alone. `log` runs everything and writes to the journal
-(`journalctl -t monitora-gate`) what would be refused; after a day with nothing there, change it to `enforce`. A jump host
-keeps its forwarding, limited with `permitopen="host:port"`. **A new version, or a change in `checks:`, `hosts:` or
+(`journalctl -t monitora-gate`) what would be refused; after a day with nothing there, change it to `enforce`. 
+
+`restrict` matters as much as the command: a tunnel does not go through the gate, and one to a Unix socket such as Docker's
+is root. A jump host needs the local ones back, `restrict,port-forwarding,permitopen="host:port"`, one `permitopen` for each
+host behind it. That option does not limit remote tunnels, so close them in its `sshd_config`:
+
+```
+Match User monitor Address 192.0.2.10
+  AllowTcpForwarding local
+  AllowStreamLocalForwarding no
+```
+
+**A new version, or a change in `checks:`, `hosts:` or
 `timeouts`, may change the commands**: send the lists again before, or `reach` alerts. An account that can edit its
 own `authorized_keys` is not held by this; what holds the key is that it cannot run the edit.
 
